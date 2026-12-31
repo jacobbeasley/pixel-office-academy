@@ -118,23 +118,51 @@ test("multi-sheet .xlsx ZIP+XML round-trip + 32+ formulas + cross-sheet refs + P
   assert.equal(pivot[1].label, "Snacks");
   assert.equal(pivot[1].value, 30);
 
-  // Multi-sheet .xlsx ZIP+XML export & import
+  // Multi-sheet .xlsx ZIP+XML export & import with styles, string formulas & column ordering
+  st.sheets[0].formats = { A1: { bold: true, bg: "#fef3c7" }, B6: { bold: true, currency: true } };
+  st.sheets[0].cells.C1 = '=UPPER("hi")';
+  st.sheets[0].cells.AA1 = "FarCol";
   const zipBytes = exportXlsx(st.sheets, (ref, _f, sc) => evaluateCell(ref, sc, new Set(), st.sheets));
+  const { readZip } = await import("../src/ooxml/zip.js");
+  const xFiles = await readZip(zipBytes);
+  assert.ok(xFiles.has("xl/styles.xml"), "Missing xl/styles.xml");
+  const sh1Xml = xFiles.get("xl/worksheets/sheet1.xml");
+  assert.ok(sh1Xml.includes("<dimension "), "Missing <dimension>");
+  assert.ok(sh1Xml.includes("<cols>"), "Missing <cols> auto-widths");
+  assert.ok(sh1Xml.includes('t="str"'), "Missing cached string formula t=\"str\"");
+  assert.ok(sh1Xml.indexOf('r="B1"') < sh1Xml.indexOf('r="AA1"'), "Columns must sort numerically (B before AA)");
+
   const imported = await importXlsxWorkbook(zipBytes);
   assert.equal(imported.length, 2);
   assert.equal(imported[0].name, "Sales");
+  assert.equal(imported[0].formats.A1?.bold, true);
+  assert.equal(imported[0].formats.B6?.currency, true);
   assert.equal(imported[1].name, "Summary");
   assert.equal(imported[1].cells.B2, "=Sales!B6");
 });
 
-test("genuine .pptx ZIP+XML export & import round-trip", async () => {
+test("genuine .pptx ZIP+XML export & import round-trip (SlideMaster, SlideLayout, Theme, colors & positions)", async () => {
   const slides = [
-    { id: "s1", items: [{ kind: "title", text: "Hello Slides", x: 10, y: 10, w: 80, h: 20 }] },
-    { id: "s2", items: [{ kind: "title", text: "Slide Two", x: 10, y: 10, w: 80, h: 20 }] }
+    { id: "s1", items: [{ kind: "title", text: "Hello Slides\nSubtitle", x: 12, y: 14, w: 76, h: 24, bg: "#fef3c7", color: "#1b2a4a" }] },
+    { id: "s2", items: [{ kind: "sticky", text: "Slide Two", x: 25, y: 30, w: 40, h: 28, bg: "#fde047", color: "#1b2a4a" }] }
   ];
-  const restored = await importPptx(exportPptx(slides));
+  const pptBytes = exportPptx(slides, "midnight");
+  const { readZip } = await import("../src/ooxml/zip.js");
+  const pFiles = await readZip(pptBytes);
+  assert.ok(pFiles.has("ppt/slideMasters/slideMaster1.xml"), "Missing slideMaster1.xml");
+  assert.ok(pFiles.has("ppt/slideLayouts/slideLayout1.xml"), "Missing slideLayout1.xml");
+  assert.ok(pFiles.has("ppt/theme/theme1.xml"), "Missing theme1.xml");
+  assert.ok(pFiles.has("ppt/slides/_rels/slide1.xml.rels"), "Missing slide1.xml.rels");
+  assert.ok(pFiles.get("ppt/slides/slide1.xml").includes('val="0F172A"'), "Expected midnight slide background");
+  assert.ok(pFiles.get("ppt/slides/slide1.xml").includes('val="FEF3C7"'), "Expected shape fill color");
+
+  const restored = await importPptx(pptBytes);
   assert.equal(restored.length, 2);
+  assert.equal(restored[0].items[0].text, "Hello Slides\nSubtitle");
+  assert.equal(restored[0].items[0].x, 12);
+  assert.equal(restored[0].items[0].bg, "#fef3c7");
   assert.equal(restored[1].items[0].text, "Slide Two");
+  assert.equal(restored[1].items[0].w, 40);
 });
 
 test("Pixel Base SQL Engine: CREATE, INSERT, WHERE, INNER JOIN, GROUP BY, UPDATE, DELETE & .sql round-trip", () => {

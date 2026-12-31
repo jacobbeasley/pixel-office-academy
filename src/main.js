@@ -1731,7 +1731,7 @@ function bindEvents() {
     appEl.querySelector("#btnDelItem")?.addEventListener("click", () => { state.slides[activeSlideIdx].items = state.slides[activeSlideIdx].items.filter((x) => x.id !== selectedSlideItemId); selectedSlideItemId = null; persist(true); });
     appEl.querySelector("#btnPresentMode")?.addEventListener("click", openPresentOverlay);
     appEl.querySelector("#btnExportPptx")?.addEventListener("click", () => {
-      downloadBlob(exportPptx(state.slides), `${(state.slidesTitle || "presentation").replace(/[^a-z0-9_-]/gi, "_")}.pptx`, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+      downloadBlob(exportPptx(state.slides, state.slidesTheme), `${(state.slidesTitle || "presentation").replace(/[^a-z0-9_-]/gi, "_")}.pptx`, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
       state.flags.exportedPptx = true; persist(true); showToast("💾 Exported .pptx presentation!");
     });
     appEl.querySelector("#inpOpenPptx")?.addEventListener("change", async (e) => {
@@ -2020,7 +2020,7 @@ window.addEventListener("keydown", (e) => {
       downloadBlob(bytes, `${(state.sheetTitle || "workbook").replace(/[^a-z0-9_-]/gi, "_")}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
       state.flags.exportedXlsx = true; persist(true); showToast("💾 Saved .xlsx (Ctrl+S)!");
     } else if (state.activeApp === "slides") {
-      downloadBlob(exportPptx(state.slides), `${(state.slidesTitle || "presentation").replace(/[^a-z0-9_-]/gi, "_")}.pptx`, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+      downloadBlob(exportPptx(state.slides, state.slidesTheme), `${(state.slidesTitle || "presentation").replace(/[^a-z0-9_-]/gi, "_")}.pptx`, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
       state.flags.exportedPptx = true; persist(true); showToast("💾 Saved .pptx (Ctrl+S)!");
     } else {
       openExportDatasetModal();
