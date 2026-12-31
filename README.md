@@ -1,5 +1,7 @@
 # Pixel Office Academy 💼✨
 
+![Gameplay Demo](./assets/demo.gif)
+
 An independent, zero-dependency, browser-based **Office Suite & Interactive Learning Academy** teaching **Word Processing, Spreadsheets, and Presentations** with open **`.docx`**, **`.xlsx`**, and **`.pptx`** (ZIP + XML) file compatibility, drag-and-drop stencils, printing, and 15 live auto-checked guided missions!
 
 **[▶ Launch Pixel Office Academy](https://jacobbeasley.github.io/pixel-office-academy/)**
