@@ -259,12 +259,17 @@ function renderSheetsWorkspace() {
       </div>
 
       <div class="sheet-wrap">
-        <table class="sheet-table">
-          <thead><tr><th style="width:36px;">#</th>${COLS.map((c) => `<th>${c}</th>`).join("")}</tr></thead>
+        <table class="sheet-table is-resizable" id="mainSheetTable">
+          <colgroup>
+            <col style="width:42px;" />
+            ${COLS.map((c) => `<col data-col-size="${c}" style="width:${sheet.colWidths?.[c] || 110}px;" />`).join("")}
+          </colgroup>
+          <thead><tr><th>#</th>${COLS.map((c) => `<th>${c}<span class="col-resizer no-print" data-col-resize="${c}" title="Drag to resize column (double-click to reset)"></span></th>`).join("")}</tr></thead>
           <tbody>
             ${Array.from({ length: ROWS }, (_, rIdx) => {
               const r = rIdx + 1;
-              return `<tr><th>${r}</th>${COLS.map((c) => {
+              const rh = sheet.rowHeights?.[r] || 30;
+              return `<tr data-row-num="${r}" style="height:${rh}px;"><th>${r}<span class="row-resizer no-print" data-row-resize="${r}" title="Drag to resize row (double-click to reset)"></span></th>${COLS.map((c) => {
                 const ref = `${c}${r}`;
                 const isAct = ref === activeCell;
                 const fmt = sheet.formats?.[ref] || {};
@@ -1722,6 +1727,73 @@ function bindEvents() {
       catch (err) { showToast(`⚠️ ${err.message}`); }
     });
     appEl.querySelector("#btnPrintSheet")?.addEventListener("click", () => window.print());
+
+    // Drag-to-resize columns & rows (mouse + touch via Pointer Events)
+    appEl.querySelectorAll("[data-col-resize]").forEach((handle) => {
+      const col = handle.dataset.colResize;
+      handle.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        if (sheet.colWidths) delete sheet.colWidths[col];
+        persist(true);
+      });
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const colEl = appEl.querySelector(`col[data-col-size="${col}"]`);
+        if (!colEl) return;
+        const startX = e.clientX;
+        const startW = sheet.colWidths?.[col] || parseInt(colEl.style.width, 10) || 110;
+        handle.classList.add("is-dragging");
+        handle.setPointerCapture?.(e.pointerId);
+        const onMove = (ev) => {
+          const nextW = Math.max(48, Math.min(420, Math.round(startW + (ev.clientX - startX))));
+          colEl.style.width = `${nextW}px`;
+          if (!sheet.colWidths) sheet.colWidths = {};
+          sheet.colWidths[col] = nextW;
+        };
+        const onUp = () => {
+          handle.classList.remove("is-dragging");
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          persist(false);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    });
+
+    appEl.querySelectorAll("[data-row-resize]").forEach((handle) => {
+      const rowNum = Number(handle.dataset.rowResize);
+      handle.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        if (sheet.rowHeights) delete sheet.rowHeights[rowNum];
+        persist(true);
+      });
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const trEl = appEl.querySelector(`tr[data-row-num="${rowNum}"]`);
+        if (!trEl) return;
+        const startY = e.clientY;
+        const startH = sheet.rowHeights?.[rowNum] || parseInt(trEl.style.height, 10) || 30;
+        handle.classList.add("is-dragging");
+        handle.setPointerCapture?.(e.pointerId);
+        const onMove = (ev) => {
+          const nextH = Math.max(22, Math.min(200, Math.round(startH + (ev.clientY - startY))));
+          trEl.style.height = `${nextH}px`;
+          if (!sheet.rowHeights) sheet.rowHeights = {};
+          sheet.rowHeights[rowNum] = nextH;
+        };
+        const onUp = () => {
+          handle.classList.remove("is-dragging");
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          persist(false);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+      });
+    });
   }
 
   // SLIDES
