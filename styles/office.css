@@ -511,6 +511,7 @@
     padding: 10px;
   }
   .office-main.is-flush {
+    display: block;
     overflow: visible;
   }
   .missions-aside {
@@ -520,6 +521,7 @@
   }
   .slides-editor-grid,
   .base-shell-grid {
+    flex: none;
     grid-template-columns: minmax(0, 1fr);
     height: auto;
   }
