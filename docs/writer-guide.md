@@ -7,10 +7,12 @@
 ## Toolbar Reference
 | Button | Action |
 | :--- | :--- |
+| **Font / Size / Margins** | Choose Sans, Serif, or Mono fonts, `14px–22px` text size, and Narrow/Normal/Wide page margins. |
+| **↩ / ↪** | Undo or Redo your latest edit. |
 | **H1 / H2 / P** | Switch the current line between Main Title (`H1`), Section Heading (`H2`), or Normal Paragraph (`P`). |
 | **B / I / U** | Toggle **Bold**, *Italic*, or <u>Underline</u> on selected text. |
-| **Color Swatch** | Change the text color of selected words. |
-| **⬅ / ↔** | Align paragraphs Left or Center. |
+| **Text & Highlight Colors** | Change text color or highlight selected words. |
+| **⬅ / ↔ / ➡** | Align paragraphs Left, Center, or Right. |
 | **• List / 1. List** | Insert a bulleted list or numbered list. |
 | **⊞ Table** | Insert a ready-to-edit 3×3 data table. |
 | **💡 Callout / ⭐ Sticker** | Insert a visual Callout Box or 8-Bit Sticker stencil. |

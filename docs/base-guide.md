@@ -6,9 +6,9 @@
 
 ## The 4 Studio Views
 1. **📋 Tables (Datasheet View)**: Inspect the starter `heroes` and `quests` tables (linked by `heroes.id = quests.hero_id`), delete rows, or click **+ New Table** to create a new table.
-2. **⚡ SQL Studio**: Write and execute real SQL queries! Includes one-click starter chips for **Filter (`WHERE`)**, **Join Tables (`INNER JOIN`)**, and **Summary (`GROUP BY`)**.
+2. **⚡ SQL Studio + Visual Query Builder**: Use the **🧩 Visual No-Code Query Builder** (pick Table, Filter Column/Op/Value, Sort By → click **✨ Build & Run**) to auto-generate real SQL, OR type custom SQL directly! Includes one-click starter chips for **Filter (`WHERE`)**, **Join Tables (`INNER JOIN`)**, and **Summary (`GROUP BY`)**.
 3. **📝 Form (Data Entry)**: Pick any table and fill out a clean, typed form to insert a new record without writing SQL by hand.
-4. **📊 Report (Printable)**: Automatically joins `heroes` and `quests` into a formatted summary report ready for **🖨️ Print**.
+4. **📊 Report (Printable)**: Choose the joined `heroes + quests` summary OR any individual table to generate a formatted report ready for **🖨️ Print**.
 
 ## SQL Cheat Sheet
 ```sql

@@ -1,26 +1,22 @@
-# 📊 Pixel Sheets Guide (`.xlsx` Spreadsheets)
+# 📊 Pixel Sheets Guide (`.xlsx` Multi-Sheet Spreadsheets)
 
-**Pixel Sheets** teaches data organization, formulas, budgeting, and automatic charting.
+**Pixel Sheets** is a full multi-sheet spreadsheet studio with **32+ real spreadsheet formulas**, **cross-sheet references**, **interactive Pivot Tables**, **Bar/Line/Pie SVG charts**, and open **`.xlsx`** workbook import/export!
 
 ![Pixel Sheets Workspace](./images/sheets.png)
 
-## Supported Spreadsheet Formulas
-Start any cell with `=` to calculate live results:
-- `=SUM(B2:B5)` — Adds every number from `B2` through `B5`.
-- `=AVERAGE(B2:B5)` — Computes the arithmetic mean.
-- `=MIN(B2:B5)` / `=MAX(B2:B5)` — Finds the smallest or largest value.
-- `=COUNT(B2:B5)` — Counts how many numeric cells exist in a range.
-- `=IF(B5>40,"Great!","Keep Going")` — Returns different text based on a logical condition (`>`, `<`, `>=`, `<=`, `=`).
-- Arithmetic & Cell Refs: `=B2*2 + C2`, `=(B2+B3)/2`.
+## Multi-Sheet Workbooks
+- Use the bottom sheet tabs (`📄 Sales`, `📄 Summary`, **`+ Add Sheet`**, **`🗑 Delete Sheet`**) to organize data across multiple tabs.
+- Reference cells on another sheet using `SheetName!Cell` syntax (e.g., `=Sales!B6` or `=SUMIF(Sales!A2:A5,"Drinks",Sales!B2:B5)`).
+- **💾 Save .xlsx** exports every sheet tab into a multi-sheet `.xlsx` workbook, and **📂 Open .xlsx** imports all tabs!
 
-## Formatting, Live Charts & `.xlsx`
-- Select any cell and click **B** (Bold), **$** (Currency `$0.00`), **%** (Percent), or **🎨 Fill** (Highlight).
-- Whenever Column A has labels and Column B has positive numbers, the **Live Column B Bar Chart** updates automatically!
-- Click **💾 Save .xlsx** to export a standard workbook with real `<f>` formula tags preserved, or **📂 Open .xlsx** to load an existing `.xlsx` file.
+## Complete Supported Formula Library (32+ Functions)
+- **Math & Statistics**: `SUM`, `AVERAGE`/`AVG`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `MEDIAN`, `PRODUCT`, `ROUND`, `ROUNDUP`, `ROUNDDOWN`, `ABS`, `SQRT`, `POWER`, `MOD`, `INT`, `PI`
+- **Conditional & Logical**: `IF`, `AND`, `OR`, `NOT`, `IFERROR`, `SUMIF`, `COUNTIF`, `AVERAGEIF`
+- **Text**: `CONCAT`, `UPPER`, `LOWER`, `TRIM`, `LEN`, `LEFT`, `RIGHT`, `MID`, plus `&` concatenation
+- **Lookup**: `VLOOKUP`, `INDEX`, `MATCH`
+- **Financial**: `PMT(rate, nper, pv)` (loan payment), `FV(rate, nper, pmt, pv)` (compound savings future value)
 
-## Sheets Training Missions (5 Missions · 11 ★)
-1. **Enter Data**: Populate at least 4 cells.
-2. **First `=SUM()`**: Write a `=SUM(...)` formula.
-3. **`=AVERAGE` or `=MAX`**: Analyze your range with an aggregate function.
-4. **Logic `=IF()`**: Write a conditional `=IF(...)` formula.
-5. **Export `.xlsx`**: Save a portable `.xlsx` workbook.
+## Pivot Tables, Sorting & Charts
+- Click **🔄 Pivot Table** to group rows by any column (`A–H`) and summarize values by **SUM**, **AVG**, or **COUNT**!
+- Click **↕ Sort A→Z** to alphabetize data rows cleanly.
+- Toggle the live chart between **Bar**, **Line**, and **Pie** views!

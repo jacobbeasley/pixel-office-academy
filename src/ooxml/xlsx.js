@@ -7,10 +7,7 @@ function xmlUnesc(s) {
   return String(s ?? "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 }
 
-/**
- * Exports a cells map ({ A1: "Item", B1: "Cost", B5: "=SUM(B2:B4)" }) into an open-standard .xlsx file!
- */
-export function exportXlsx(cells, evalFn = (v) => v) {
+function buildSheetXml(cells, evalFn) {
   const byRow = new Map();
   for (const [ref, raw] of Object.entries(cells || {})) {
     const val = String(raw ?? "").trim();
@@ -21,7 +18,6 @@ export function exportXlsx(cells, evalFn = (v) => v) {
     if (!byRow.has(r)) byRow.set(r, []);
     byRow.get(r).push({ ref: ref.toUpperCase(), col: m[1].toUpperCase(), raw: val });
   }
-
   const rowsXml = Array.from(byRow.keys())
     .sort((a, b) => a - b)
     .map((r) => {
@@ -29,15 +25,13 @@ export function exportXlsx(cells, evalFn = (v) => v) {
       const cellsXml = cols
         .map(({ ref, raw }) => {
           if (raw.startsWith("=")) {
-            const evaluated = evalFn(raw);
+            const evaluated = evalFn ? evalFn(ref, raw) : "";
             const num = Number(evaluated);
-            const vTag = Number.isFinite(num) ? `<v>${num}</v>` : "";
+            const vTag = evaluated !== "" && Number.isFinite(num) ? `<v>${num}</v>` : "";
             return `<c r="${ref}"><f>${xmlEsc(raw.slice(1))}</f>${vTag}</c>`;
           }
           const num = Number(raw);
-          if (raw !== "" && Number.isFinite(num)) {
-            return `<c r="${ref}"><v>${num}</v></c>`;
-          }
+          if (raw !== "" && Number.isFinite(num)) return `<c r="${ref}"><v>${num}</v></c>`;
           return `<c r="${ref}" t="inlineStr"><is><t>${xmlEsc(raw)}</t></is></c>`;
         })
         .join("");
@@ -45,61 +39,74 @@ export function exportXlsx(cells, evalFn = (v) => v) {
     })
     .join("");
 
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>${rowsXml}</sheetData>
+</worksheet>`;
+}
+
+/**
+ * Exports single-sheet ({ A1: ... }) OR multi-sheet ([{ name: "Sheet1", cells: {...} }, ...])
+ * into a genuine open-standard .xlsx ZIP+XML workbook!
+ */
+export function exportXlsx(sheetsOrCells, evalFn = null) {
+  const sheets = Array.isArray(sheetsOrCells)
+    ? sheetsOrCells
+    : [{ name: "Sheet1", cells: sheetsOrCells || {} }];
+
+  const files = [];
+  const overrides = [];
+  const wbRels = [];
+  const sheetTags = [];
+
+  sheets.forEach((sh, idx) => {
+    const n = idx + 1;
+    const safeName = String(sh.name || `Sheet${n}`).slice(0, 31);
+    overrides.push(`<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+    wbRels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`);
+    sheetTags.push(`<sheet name="${xmlEsc(safeName)}" sheetId="${n}" r:id="rId${n}"/>`);
+    files.push({
+      name: `xl/worksheets/sheet${n}.xml`,
+      data: buildSheetXml(sh.cells, evalFn ? (ref, f) => evalFn(ref, f, sh.cells) : null)
+    });
+  });
+
+  files.push({
+    name: "[Content_Types].xml",
+    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-</Types>`;
-
-  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  ${overrides.join("\n  ")}
+</Types>`
+  });
+  files.push({
+    name: "_rels/.rels",
+    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>`;
-
-  const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+</Relationships>`
+  });
+  files.push({
+    name: "xl/_rels/workbook.xml.rels",
+    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-</Relationships>`;
-
-  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  ${wbRels.join("\n  ")}
+</Relationships>`
+  });
+  files.push({
+    name: "xl/workbook.xml",
+    data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets>
-</workbook>`;
+  <sheets>${sheetTags.join("")}</sheets>
+</workbook>`
+  });
 
-  const sheet1 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <sheetData>${rowsXml}</sheetData>
-</worksheet>`;
-
-  return createZip([
-    { name: "[Content_Types].xml", data: contentTypes },
-    { name: "_rels/.rels", data: rels },
-    { name: "xl/_rels/workbook.xml.rels", data: wbRels },
-    { name: "xl/workbook.xml", data: workbook },
-    { name: "xl/worksheets/sheet1.xml", data: sheet1 }
-  ]);
+  return createZip(files);
 }
 
-/**
- * Imports an open-standard .xlsx file (including sharedStrings, inlineStr, numbers & formulas!)
- */
-export async function importXlsx(arrayBuffer) {
-  const files = await readZip(arrayBuffer);
-  const sheetXml = files.get("xl/worksheets/sheet1.xml");
-  if (!sheetXml) throw new Error("Not a valid .xlsx file (missing xl/worksheets/sheet1.xml)");
-
-  const shared = [];
-  const ssXml = files.get("xl/sharedStrings.xml");
-  if (ssXml) {
-    const sis = ssXml.match(/<si[\s>][\s\S]*?<\/si>/g) || [];
-    for (const si of sis) {
-      const ts = si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || [];
-      shared.push(ts.map((t) => xmlUnesc(t.replace(/<[^>]+>/g, ""))).join(""));
-    }
-  }
-
+function parseSheetXml(sheetXml, shared) {
   const cells = {};
   const cMatches = sheetXml.match(/<c\s+[^>]*>[\s\S]*?<\/c>/g) || [];
   for (const cXml of cMatches) {
@@ -107,10 +114,7 @@ export async function importXlsx(arrayBuffer) {
     if (!refM) continue;
     const ref = refM[1].toUpperCase();
     const fM = /<f[^>]*>([\s\S]*?)<\/f>/.exec(cXml);
-    if (fM) {
-      cells[ref] = `=${xmlUnesc(fM[1])}`;
-      continue;
-    }
+    if (fM) { cells[ref] = `=${xmlUnesc(fM[1])}`; continue; }
     const typeM = /t="([^"]+)"/.exec(cXml);
     const t = typeM ? typeM[1] : "";
     if (t === "inlineStr") {
@@ -125,4 +129,43 @@ export async function importXlsx(arrayBuffer) {
     }
   }
   return cells;
+}
+
+/**
+ * Imports all sheets from an open-standard .xlsx workbook!
+ * Returns Array<{ name: string, cells: Record<string, string> }>
+ */
+export async function importXlsxWorkbook(arrayBuffer) {
+  const files = await readZip(arrayBuffer);
+  const shared = [];
+  const ssXml = files.get("xl/sharedStrings.xml");
+  if (ssXml) {
+    const sis = ssXml.match(/<si[\s>][\s\S]*?<\/si>/g) || [];
+    for (const si of sis) {
+      const ts = si.match(/<t[^>]*>([\s\S]*?)<\/t>/g) || [];
+      shared.push(ts.map((t) => xmlUnesc(t.replace(/<[^>]+>/g, ""))).join(""));
+    }
+  }
+
+  const wbXml = files.get("xl/workbook.xml") || "";
+  const sheetNames = [];
+  const sRe = /<sheet[^>]*name="([^"]+)"/gi;
+  let sm;
+  while ((sm = sRe.exec(wbXml)) !== null) sheetNames.push(xmlUnesc(sm[1]));
+
+  const sheetPaths = Array.from(files.keys())
+    .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
+    .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+
+  if (sheetPaths.length === 0) throw new Error("Not a valid .xlsx file (no worksheets found)");
+  return sheetPaths.map((p, idx) => ({
+    name: sheetNames[idx] || `Sheet${idx + 1}`,
+    cells: parseSheetXml(files.get(p), shared),
+    formats: {}
+  }));
+}
+
+export async function importXlsx(arrayBuffer) {
+  const sheets = await importXlsxWorkbook(arrayBuffer);
+  return sheets[0].cells;
 }
