@@ -1,0 +1,223 @@
+/* Pixel Office Academy — Clean, Decluttered Workspace & Print Styles */
+.office-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  background: #fffdf7;
+  border: 3px solid #1b2a4a;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 #1b2a4a;
+}
+.office-divider {
+  width: 2px;
+  height: 22px;
+  background: #cbd5e1;
+  margin: 0 2px;
+}
+.office-layout {
+  display: grid;
+  grid-template-columns: 1fr 270px;
+  gap: 12px;
+  align-items: start;
+}
+.office-layout.missions-collapsed {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 900px) {
+  .office-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Writer Page */
+.writer-page {
+  background: #ffffff;
+  border: 3px solid #1b2a4a;
+  border-radius: 10px;
+  min-height: 420px;
+  padding: 24px 28px;
+  line-height: 1.65;
+  font-size: 16px;
+  color: #1b2a4a;
+  box-shadow: 0 4px 0 #cbd5e1;
+  outline: none;
+}
+.writer-page h1 { font-size: 26px; margin: 0 0 10px; color: #1b2a4a; }
+.writer-page h2 { font-size: 20px; margin: 12px 0 8px; color: #2563eb; }
+.writer-page table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+.writer-page td, .writer-page th { border: 2px solid #1b2a4a; padding: 6px 10px; min-width: 60px; }
+.writer-page th { background: #fef3c7; }
+.writer-stencil {
+  background: #eff6ff;
+  border: 2px solid #2563eb;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 10px 0;
+  font-weight: 700;
+}
+
+/* Sheets Grid */
+.sheet-wrap {
+  overflow-x: auto;
+  background: #ffffff;
+  border: 3px solid #1b2a4a;
+  border-radius: 10px;
+}
+.sheet-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 580px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.sheet-table th {
+  background: #e2e8f0;
+  border: 1px solid #94a3b8;
+  padding: 5px 6px;
+  text-align: center;
+  font-weight: 900;
+  color: #1b2a4a;
+  user-select: none;
+}
+.sheet-table td {
+  border: 1px solid #cbd5e1;
+  padding: 0;
+  height: 30px;
+  min-width: 82px;
+  position: relative;
+}
+.sheet-cell-input {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+  box-sizing: border-box;
+}
+.sheet-table td.is-active {
+  outline: 2.5px solid #2563eb;
+  z-index: 2;
+}
+
+/* Slides Editor */
+.slides-editor-grid {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+@media (max-width: 680px) {
+  .slides-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.slide-filmstrip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 440px;
+  overflow-y: auto;
+}
+.slide-thumb {
+  background: #fffdf7;
+  border: 2.5px solid #1b2a4a;
+  border-radius: 8px;
+  padding: 8px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-align: left;
+}
+.slide-thumb.is-active {
+  border-color: #2563eb;
+  background: #dbeafe;
+  box-shadow: 0 2px 0 #2563eb;
+}
+.slide-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 3px solid #1b2a4a;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 4px 0 #1b2a4a;
+  user-select: none;
+  touch-action: none;
+}
+.slide-item {
+  position: absolute;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
+  cursor: grab;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-weight: 800;
+  word-break: break-word;
+}
+.slide-item.is-selected {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+.slide-item-edit {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  resize: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  outline: none;
+}
+
+/* Mission Sidebar */
+.mission-card {
+  padding: 8px 10px;
+  border: 2px solid #1b2a4a;
+  border-radius: 10px;
+  background: #fffdf7;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.mission-card.is-done {
+  background: #dcfce7;
+  border-color: #16a34a;
+}
+
+/* Fullscreen Present Overlay */
+.present-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #0f172a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+/* Clean Printing Support (Writer, Sheets & Slides!) */
+@media print {
+  body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+  .hud-bar, .office-toolbar, .missions-aside, .slide-filmstrip, .no-print, #modalRoot { display: none !important; }
+  .app-shell { max-width: none !important; padding: 0 !important; margin: 0 !important; }
+  .office-layout, .slides-editor-grid { display: block !important; }
+  .writer-page, .sheet-wrap, .slide-stage {
+    border: none !important;
+    box-shadow: none !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
+  .slide-stage { page-break-after: always; }
+}
