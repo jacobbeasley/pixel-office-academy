@@ -88,13 +88,43 @@ export function loadOfficeState(customStorage) {
   }
 }
 
+function appendFamilyStarEvent(profile, prevStars, gameId, activity, customStorage) {
+  const delta = Number(profile.totalStars || 0) - Number(prevStars || 0);
+  if (delta <= 0) return;
+  const ts = new Date().toISOString();
+  if (!Array.isArray(profile.starHistory)) profile.starHistory = [];
+  profile.starHistory.push({ ts, delta, totalAfter: profile.totalStars, activity: activity || "Quest Milestone" });
+  if (profile.starHistory.length > 150) profile.starHistory = profile.starHistory.slice(-150);
+  const store = customStorage || (typeof globalThis !== "undefined" ? globalThis.localStorage : null);
+  if (!store) return;
+  try {
+    const raw = store.getItem("fqa_star_ledger_v1");
+    const parsed = raw ? JSON.parse(raw) : [];
+    const arr = Array.isArray(parsed) ? parsed : [];
+    arr.push({
+      ts,
+      player: profile.name || "Player",
+      heroId: profile.heroId || "erica",
+      gameId,
+      delta,
+      totalAfter: profile.totalStars,
+      activity: activity || "Quest Milestone"
+    });
+    store.setItem("fqa_star_ledger_v1", JSON.stringify(arr.slice(-600)));
+  } catch {}
+}
+
 export function saveOfficeState(state, customStorage) {
-  // Keep sheetCells mirrored to active sheet for mission checks
   const curSheet = state.sheets?.[state.activeSheetIdx || 0] || state.sheets?.[0];
   if (curSheet) state.sheetCells = curSheet.cells;
+  const prevStars = Number(state.profiles?.[0]?.totalStars || 0);
+  const learnerName = state.profiles?.[0]?.name || "Office Explorer";
   const res = evaluateMissions(state);
   state.completedMissionIds = res.completedIds;
-  state.profiles = [{ id: "office_learner", name: "Office Explorer", totalStars: res.totalStars }];
+  const prof = { id: "office_learner", name: learnerName, heroId: "june", totalStars: res.totalStars, starHistory: state.profiles?.[0]?.starHistory || [] };
+  const label = res.newlyCompleted?.length ? `Mission: ${res.newlyCompleted[0].title}` : "Office Mission";
+  appendFamilyStarEvent(prof, prevStars, "pixel-office-academy", label, customStorage);
+  state.profiles = [prof];
   const store = customStorage || (typeof globalThis !== "undefined" ? globalThis.localStorage : null);
   if (store) {
     try { store.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
