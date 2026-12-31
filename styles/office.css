@@ -1,21 +1,165 @@
-/* Pixel Office Academy — Clean, Decluttered Workspace & Print Styles */
-.office-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  padding: 8px 10px;
-  margin-bottom: 10px;
+/* Pixel Office Academy — Slim Docked Top Nav, Ribbon & Print Styles */
+.office-dock {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   background: #fffdf7;
   border: 3px solid #1b2a4a;
   border-radius: 12px;
-  box-shadow: 0 3px 0 #1b2a4a;
+  box-shadow: 0 4px 0 #1b2a4a;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.office-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #1b2a4a;
+  color: #fff;
+  min-height: 38px;
+}
+.office-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.office-tabs::-webkit-scrollbar { display: none; }
+.office-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s;
+}
+.office-tab:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.office-tab.is-active {
+  background: #fffdf7;
+  color: #1b2a4a;
+  border-color: #facc15;
+}
+.office-utils {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.office-util-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.office-util-btn:hover { background: rgba(255, 255, 255, 0.22); }
+.office-star-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: #fef08a;
+  color: #854d0e;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.office-ribbon {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: #f8fafc;
+  border-top: 2px solid #cbd5e1;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.rbn-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 7px;
+  border: 2px solid #1b2a4a;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #1b2a4a;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 #1b2a4a;
+}
+.rbn-btn:active { transform: translateY(1px); box-shadow: 0 1px 0 #1b2a4a; }
+.rbn-btn.is-primary { background: #0d9488; color: #fff; }
+.rbn-btn.is-gold { background: #fbbf24; color: #1b2a4a; }
+.rbn-btn.is-danger { background: #ef4444; color: #fff; }
+.rbn-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.rbn-input {
+  height: 28px;
+  padding: 0 6px;
+  border: 2px solid #1b2a4a;
+  border-radius: 7px;
+  background: #fff;
+  color: #1b2a4a;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+.px-ico {
+  width: 17px;
+  height: 17px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
 }
 .office-divider {
   width: 2px;
-  height: 22px;
+  height: 20px;
   background: #cbd5e1;
   margin: 0 2px;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .office-dock { border-radius: 10px; margin-bottom: 8px; }
+  .office-topbar { padding: 4px 6px; gap: 4px; }
+  .office-tab { padding: 4px 6px; font-size: 11px; gap: 3px; }
+  .office-tab .tab-ext { display: none; }
+  .office-util-btn .util-lbl { display: none; }
+  .rbn-btn .rbn-lbl { display: none; }
+  .office-ribbon { padding: 4px 6px; }
 }
 .office-layout {
   display: grid;
@@ -220,7 +364,7 @@
 /* Clean Printing Support (Writer, Sheets & Slides!) */
 @media print {
   body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
-  .hud-bar, .office-toolbar, .missions-aside, .slide-filmstrip, .no-print, #modalRoot { display: none !important; }
+  .hud-bar, .office-dock, .office-toolbar, .office-ribbon, .missions-aside, .slide-filmstrip, .no-print, #modalRoot { display: none !important; }
   .app-shell { max-width: none !important; padding: 0 !important; margin: 0 !important; }
   .office-layout, .slides-editor-grid { display: block !important; }
   .writer-page, .sheet-wrap, .slide-stage {

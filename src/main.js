@@ -46,6 +46,10 @@ function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function ico(name) {
+  return `<img class="px-ico" src="./assets/icons/${name}.png" alt="" />`;
+}
+
 function getCurSheet() {
   if (!Array.isArray(state.sheets) || state.sheets.length === 0) state.sheets = defaultOfficeState().sheets;
   if (state.activeSheetIdx >= state.sheets.length) state.activeSheetIdx = 0;
@@ -117,46 +121,6 @@ function renderWriterWorkspace() {
   const padCss = WRITER_MARGINS[state.writerMargin] || WRITER_MARGINS.normal;
   return `
     <div>
-      <div class="office-toolbar no-print">
-        <input id="writerFileName" class="pixel-input" type="text" value="${esc(state.writerTitle)}" style="width:140px;padding:4px 8px;font-size:12px;" />
-        <select id="selWriterFont" class="pixel-input" style="padding:4px 6px;font-size:12px;" title="Font Family">
-          <option value="sans"${state.writerFont === "sans" ? " selected" : ""}>Sans</option>
-          <option value="serif"${state.writerFont === "serif" ? " selected" : ""}>Serif</option>
-          <option value="mono"${state.writerFont === "mono" ? " selected" : ""}>Mono</option>
-        </select>
-        <select id="selWriterSize" class="pixel-input" style="padding:4px 6px;font-size:12px;" title="Font Size">
-          ${["14px", "16px", "18px", "22px"].map((sz) => `<option value="${sz}"${state.writerSize === sz ? " selected" : ""}>${sz}</option>`).join("")}
-        </select>
-        <select id="selWriterMargin" class="pixel-input" style="padding:4px 6px;font-size:12px;" title="Page Margins">
-          <option value="narrow"${state.writerMargin === "narrow" ? " selected" : ""}>Margin: Narrow</option>
-          <option value="normal"${state.writerMargin === "normal" ? " selected" : ""}>Margin: Normal</option>
-          <option value="wide"${state.writerMargin === "wide" ? " selected" : ""}>Margin: Wide</option>
-        </select>
-        <span class="office-divider"></span>
-        <button type="button" class="btn btn-sm" data-cmd="undo" title="Undo">↩</button>
-        <button type="button" class="btn btn-sm" data-cmd="redo" title="Redo">↪</button>
-        <button type="button" class="btn btn-sm" data-cmd="formatBlock" data-val="H1">H1</button>
-        <button type="button" class="btn btn-sm" data-cmd="formatBlock" data-val="H2">H2</button>
-        <button type="button" class="btn btn-sm" data-cmd="formatBlock" data-val="P">P</button>
-        <button type="button" class="btn btn-sm" data-cmd="bold"><strong>B</strong></button>
-        <button type="button" class="btn btn-sm" data-cmd="italic"><em>I</em></button>
-        <button type="button" class="btn btn-sm" data-cmd="underline"><u>U</u></button>
-        <input type="color" id="writerColor" value="#1b2a4a" title="Text Color" style="width:26px;height:26px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;" />
-        <input type="color" id="writerHiColor" value="#fef08a" title="Highlight Color" style="width:26px;height:26px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;" />
-        <button type="button" class="btn btn-sm" data-cmd="justifyLeft" title="Align Left">⬅</button>
-        <button type="button" class="btn btn-sm" data-cmd="justifyCenter" title="Center">↔</button>
-        <button type="button" class="btn btn-sm" data-cmd="justifyRight" title="Align Right">➡</button>
-        <button type="button" class="btn btn-sm" data-cmd="insertUnorderedList">• List</button>
-        <button type="button" class="btn btn-sm" data-cmd="insertOrderedList">1. List</button>
-        <button type="button" class="btn btn-sm" id="btnInsertTable">⊞ Table</button>
-        <button type="button" class="btn btn-sm" id="btnInsertCallout">💡 Callout</button>
-        <button type="button" class="btn btn-sm" id="btnInsertSticker">⭐ Sticker</button>
-        <span class="office-divider"></span>
-        <button type="button" class="btn btn-primary btn-sm" id="btnExportDocx">💾 Save .docx</button>
-        <label class="btn btn-sm" style="cursor:pointer;">📂 Open .docx<input type="file" id="inpOpenDocx" accept=".docx" hidden /></label>
-        <button type="button" class="btn btn-gold btn-sm" id="btnPrintDoc">🖨️ Print</button>
-      </div>
-
       <div id="writerEditor" class="writer-page" contenteditable="true" spellcheck="true" style="font-family:${fontCss};font-size:${state.writerSize || "16px"};padding:${padCss};">${state.writerHtml}</div>
       <div class="no-print" style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12px;color:var(--ink-muted);margin-top:6px;padding:0 4px;">
         <span id="writerStats">Words: ${words} · Characters: ${plain.length}</span>
@@ -260,22 +224,6 @@ function renderSheetsWorkspace() {
   const rawVal = sheet.cells[activeCell] ?? "";
   return `
     <div>
-      <div class="office-toolbar no-print">
-        <input id="sheetFileName" class="pixel-input" type="text" value="${esc(state.sheetTitle)}" style="width:145px;padding:4px 8px;font-size:12px;" />
-        <span class="office-divider"></span>
-        <button type="button" class="btn btn-sm" id="btnCellBold"><strong>B</strong></button>
-        <button type="button" class="btn btn-sm" id="btnCellCurrency">$</button>
-        <button type="button" class="btn btn-sm" id="btnCellPercent">%</button>
-        <button type="button" class="btn btn-sm" id="btnCellFill">🎨 Fill</button>
-        <button type="button" class="btn btn-sm" id="btnSortAZ" title="Sort Rows by Column A">↕ Sort A→Z</button>
-        <button type="button" class="btn btn-sm${showPivot ? " btn-primary" : ""}" id="btnTogglePivot">🔄 Pivot Table</button>
-        <button type="button" class="btn btn-sm" id="btnFxList">ƒx Formulas</button>
-        <span class="office-divider"></span>
-        <button type="button" class="btn btn-primary btn-sm" id="btnExportXlsx">💾 Save .xlsx</button>
-        <label class="btn btn-sm" style="cursor:pointer;">📂 Open .xlsx<input type="file" id="inpOpenXlsx" accept=".xlsx" hidden /></label>
-        <button type="button" class="btn btn-gold btn-sm" id="btnPrintSheet">🖨️ Print</button>
-      </div>
-
       <div class="pixel-panel-soft no-print" style="display:flex;gap:6px;align-items:center;padding:6px 10px;margin-bottom:8px;flex-wrap:wrap;">
         <span style="font-family:var(--font-mono);font-weight:900;background:#1b2a4a;color:#fff;padding:3px 8px;border-radius:6px;font-size:12px;">${activeCell}</span>
         <span style="font-family:var(--font-mono);font-weight:900;color:var(--ink-muted);">fx</span>
@@ -328,30 +276,6 @@ function renderSlidesWorkspace() {
   const selItem = (slide.items || []).find((x) => x.id === selectedSlideItemId);
   return `
     <div>
-      <div class="office-toolbar no-print">
-        <input id="slidesFileName" class="pixel-input" type="text" value="${esc(state.slidesTitle)}" style="width:135px;padding:4px 8px;font-size:12px;" />
-        <button type="button" class="btn btn-sm" id="btnAddSlide">+ Slide</button>
-        <button type="button" class="btn btn-sm" id="btnDupSlide" title="Duplicate Slide">❐ Dup</button>
-        <button type="button" class="btn btn-sm" id="btnMoveSlideUp" ${activeSlideIdx === 0 ? "disabled" : ""}>▲</button>
-        <button type="button" class="btn btn-sm" id="btnMoveSlideDown" ${activeSlideIdx >= state.slides.length - 1 ? "disabled" : ""}>▼</button>
-        <button type="button" class="btn btn-sm" id="btnDelSlide" ${state.slides.length <= 1 ? "disabled" : ""}>🗑</button>
-        <select id="selSlideTheme" class="pixel-input" style="padding:4px 6px;font-size:12px;">
-          ${Object.entries(SLIDE_THEMES).map(([k, v]) => `<option value="${k}"${k === state.slidesTheme ? " selected" : ""}>🎨 ${v.name}</option>`).join("")}
-        </select>
-        <span class="office-divider"></span>
-        <button type="button" class="btn btn-sm" data-stencil="title">T Title</button>
-        <button type="button" class="btn btn-sm" data-stencil="sticky">📝 Sticky</button>
-        <button type="button" class="btn btn-sm" data-stencil="star">⭐ Star</button>
-        <button type="button" class="btn btn-sm" data-stencil="arrow">➔ Arrow</button>
-        <button type="button" class="btn btn-sm" data-stencil="hero">🦸 Hero</button>
-        ${selItem ? `<input type="color" id="inpItemBg" value="${selItem.bg && selItem.bg.startsWith("#") ? selItem.bg : "#fef3c7"}" title="Box Fill Color" style="width:26px;height:26px;border:2px solid #1b2a4a;border-radius:6px;" /><button type="button" class="btn btn-sm" id="btnItemWider">+W</button><button type="button" class="btn btn-sm" id="btnItemNarrow">-W</button><button type="button" class="btn btn-danger btn-sm" id="btnDelItem">✕</button>` : ""}
-        <span class="office-divider"></span>
-        <button type="button" class="btn btn-gold btn-sm" id="btnPresentMode">▶ Present</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btnExportPptx">💾 Save .pptx</button>
-        <label class="btn btn-sm" style="cursor:pointer;">📂 Open .pptx<input type="file" id="inpOpenPptx" accept=".pptx" hidden /></label>
-        <button type="button" class="btn btn-sm" id="btnPrintSlides">🖨️ Print</button>
-      </div>
-
       <div class="slides-editor-grid">
         <div class="slide-filmstrip no-print">
           ${state.slides.map((sl, idx) => `<button type="button" class="slide-thumb${idx === activeSlideIdx ? " is-active" : ""}" data-slide-idx="${idx}"><strong>#${idx + 1}</strong> ${esc((sl.items?.[0]?.text || `Slide ${idx + 1}`).slice(0, 22))}</button>`).join("")}
@@ -463,23 +387,7 @@ function renderBaseWorkspace() {
     `;
   }
 
-  return `
-    <div>
-      <div class="office-toolbar no-print">
-        <input id="dbFileName" class="pixel-input" type="text" value="${esc(state.dbTitle || "Family_Quest_DB")}" style="width:135px;padding:4px 8px;font-size:12px;" />
-        <button type="button" class="btn btn-sm${baseSubView === "tables" ? " btn-primary" : ""}" data-base-view="tables">📋 Tables</button>
-        <button type="button" class="btn btn-sm${baseSubView === "sql" ? " btn-primary" : ""}" data-base-view="sql">⚡ SQL Studio</button>
-        <button type="button" class="btn btn-sm${baseSubView === "form" ? " btn-primary" : ""}" data-base-view="form">📝 Form</button>
-        <button type="button" class="btn btn-sm${baseSubView === "report" ? " btn-primary" : ""}" data-base-view="report">📊 Report</button>
-        <span class="office-divider"></span>
-        <button type="button" class="btn btn-sm" id="btnPyodideSqlite">${pyodideStatus === "ready" ? "🐍 SQLite Ready" : pyodideStatus === "loading" ? "🐍 Loading..." : "🐍 Pyodide SQLite"}</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btnExportSql">💾 Save .sql</button>
-        <label class="btn btn-sm" style="cursor:pointer;">📂 Open .sql<input type="file" id="inpOpenSql" accept=".sql,.txt" hidden /></label>
-        <button type="button" class="btn btn-gold btn-sm" id="btnPrintBase">🖨️ Print</button>
-      </div>
-      ${bodyHtml}
-    </div>
-  `;
+  return `<div>${bodyHtml}</div>`;
 }
 
 function openPresentOverlay() {
@@ -516,26 +424,131 @@ function openPresentOverlay() {
   drawPresent();
 }
 
+function renderDockedRibbon() {
+  if (state.activeApp === "writer") {
+    return `
+      <input id="writerFileName" class="rbn-input" type="text" value="${esc(state.writerTitle)}" style="width:118px;" title="Document Name" />
+      <select id="selWriterFont" class="rbn-input" title="Font Family">
+        <option value="sans"${state.writerFont === "sans" ? " selected" : ""}>Sans</option>
+        <option value="serif"${state.writerFont === "serif" ? " selected" : ""}>Serif</option>
+        <option value="mono"${state.writerFont === "mono" ? " selected" : ""}>Mono</option>
+      </select>
+      <select id="selWriterSize" class="rbn-input" title="Font Size">
+        ${["14px", "16px", "18px", "22px"].map((sz) => `<option value="${sz}"${state.writerSize === sz ? " selected" : ""}>${sz}</option>`).join("")}
+      </select>
+      <select id="selWriterMargin" class="rbn-input" title="Page Margins">
+        <option value="narrow"${state.writerMargin === "narrow" ? " selected" : ""}>Narrow</option>
+        <option value="normal"${state.writerMargin === "normal" ? " selected" : ""}>Normal</option>
+        <option value="wide"${state.writerMargin === "wide" ? " selected" : ""}>Wide</option>
+      </select>
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn" data-cmd="undo" title="Undo">↩</button>
+      <button type="button" class="rbn-btn" data-cmd="redo" title="Redo">↪</button>
+      <button type="button" class="rbn-btn" data-cmd="formatBlock" data-val="H1" title="Heading 1">H1</button>
+      <button type="button" class="rbn-btn" data-cmd="formatBlock" data-val="H2" title="Heading 2">H2</button>
+      <button type="button" class="rbn-btn" data-cmd="formatBlock" data-val="P" title="Paragraph">P</button>
+      <button type="button" class="rbn-btn" data-cmd="bold" title="Bold"><strong>B</strong></button>
+      <button type="button" class="rbn-btn" data-cmd="italic" title="Italic"><em>I</em></button>
+      <button type="button" class="rbn-btn" data-cmd="underline" title="Underline"><u>U</u></button>
+      <input type="color" id="writerColor" value="#1b2a4a" title="Text Color" style="width:24px;height:24px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;flex-shrink:0;" />
+      <input type="color" id="writerHiColor" value="#fef08a" title="Highlight Color" style="width:24px;height:24px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;flex-shrink:0;" />
+      <button type="button" class="rbn-btn" data-cmd="justifyLeft" title="Align Left">⬅</button>
+      <button type="button" class="rbn-btn" data-cmd="justifyCenter" title="Center">↔</button>
+      <button type="button" class="rbn-btn" data-cmd="justifyRight" title="Align Right">➡</button>
+      <button type="button" class="rbn-btn" data-cmd="insertUnorderedList" title="Bullet List">•</button>
+      <button type="button" class="rbn-btn" data-cmd="insertOrderedList" title="Numbered List">1.</button>
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn" id="btnInsertTable" title="Insert Table">${ico("table")}<span class="rbn-lbl">Table</span></button>
+      <button type="button" class="rbn-btn" id="btnInsertCallout" title="Insert Callout">${ico("callout")}<span class="rbn-lbl">Callout</span></button>
+      <button type="button" class="rbn-btn" id="btnInsertSticker" title="Insert Sticker">⭐<span class="rbn-lbl">Sticker</span></button>
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn is-primary" id="btnExportDocx" title="Save .docx">${ico("save")}<span class="rbn-lbl">Save</span></button>
+      <label class="rbn-btn" title="Open .docx">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenDocx" accept=".docx" hidden /></label>
+      <button type="button" class="rbn-btn is-gold" id="btnPrintDoc" title="Print Document">${ico("print")}<span class="rbn-lbl">Print</span></button>
+    `;
+  }
+  if (state.activeApp === "sheets") {
+    return `
+      <input id="sheetFileName" class="rbn-input" type="text" value="${esc(state.sheetTitle)}" style="width:124px;" title="Workbook Name" />
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn" id="btnCellBold" title="Bold"><strong>B</strong></button>
+      <button type="button" class="rbn-btn" id="btnCellCurrency" title="Currency ($)">$</button>
+      <button type="button" class="rbn-btn" id="btnCellPercent" title="Percent (%)">%</button>
+      <button type="button" class="rbn-btn" id="btnCellFill" title="Fill Color">🎨</button>
+      <button type="button" class="rbn-btn" id="btnSortAZ" title="Sort A→Z">↕<span class="rbn-lbl">Sort</span></button>
+      <button type="button" class="rbn-btn${showPivot ? " is-primary" : ""}" id="btnTogglePivot" title="Toggle Pivot Table">${ico("pivot")}<span class="rbn-lbl">Pivot</span></button>
+      <button type="button" class="rbn-btn" id="btnFxList" title="Formula Reference">ƒx<span class="rbn-lbl">Formulas</span></button>
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn is-primary" id="btnExportXlsx" title="Save .xlsx">${ico("save")}<span class="rbn-lbl">Save</span></button>
+      <label class="rbn-btn" title="Open .xlsx">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenXlsx" accept=".xlsx" hidden /></label>
+      <button type="button" class="rbn-btn is-gold" id="btnPrintSheet" title="Print Sheet">${ico("print")}<span class="rbn-lbl">Print</span></button>
+    `;
+  }
+  if (state.activeApp === "slides") {
+    const slide = state.slides[Math.min(activeSlideIdx, state.slides.length - 1)];
+    const selItem = (slide?.items || []).find((x) => x.id === selectedSlideItemId);
+    return `
+      <input id="slidesFileName" class="rbn-input" type="text" value="${esc(state.slidesTitle)}" style="width:118px;" title="Deck Name" />
+      <button type="button" class="rbn-btn" id="btnAddSlide" title="New Slide">+Slide</button>
+      <button type="button" class="rbn-btn" id="btnDupSlide" title="Duplicate Slide">❐</button>
+      <button type="button" class="rbn-btn" id="btnMoveSlideUp" title="Move Slide Up" ${activeSlideIdx === 0 ? "disabled" : ""}>▲</button>
+      <button type="button" class="rbn-btn" id="btnMoveSlideDown" title="Move Slide Down" ${activeSlideIdx >= state.slides.length - 1 ? "disabled" : ""}>▼</button>
+      <button type="button" class="rbn-btn" id="btnDelSlide" title="Delete Slide" ${state.slides.length <= 1 ? "disabled" : ""}>🗑</button>
+      <select id="selSlideTheme" class="rbn-input" title="Slide Theme">
+        ${Object.entries(SLIDE_THEMES).map(([k, v]) => `<option value="${k}"${k === state.slidesTheme ? " selected" : ""}>${v.name}</option>`).join("")}
+      </select>
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn" data-stencil="title" title="Add Title">T</button>
+      <button type="button" class="rbn-btn" data-stencil="sticky" title="Add Sticky">${ico("callout")}<span class="rbn-lbl">Sticky</span></button>
+      <button type="button" class="rbn-btn" data-stencil="star" title="Add Star">⭐</button>
+      <button type="button" class="rbn-btn" data-stencil="arrow" title="Add Arrow">➔</button>
+      <button type="button" class="rbn-btn" data-stencil="hero" title="Add Hero">🦸</button>
+      ${selItem ? `<input type="color" id="inpItemBg" value="${selItem.bg && selItem.bg.startsWith("#") ? selItem.bg : "#fef3c7"}" title="Box Fill" style="width:24px;height:24px;border:2px solid #1b2a4a;border-radius:6px;flex-shrink:0;" /><button type="button" class="rbn-btn" id="btnItemWider" title="Wider">+W</button><button type="button" class="rbn-btn" id="btnItemNarrow" title="Narrower">-W</button><button type="button" class="rbn-btn is-danger" id="btnDelItem" title="Delete Item">✕</button>` : ""}
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn is-gold" id="btnPresentMode" title="Present Fullscreen">${ico("present")}<span class="rbn-lbl">Present</span></button>
+      <button type="button" class="rbn-btn is-primary" id="btnExportPptx" title="Save .pptx">${ico("save")}<span class="rbn-lbl">Save</span></button>
+      <label class="rbn-btn" title="Open .pptx">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenPptx" accept=".pptx" hidden /></label>
+      <button type="button" class="rbn-btn" id="btnPrintSlides" title="Print Slides">${ico("print")}<span class="rbn-lbl">Print</span></button>
+    `;
+  }
+  return `
+    <input id="dbFileName" class="rbn-input" type="text" value="${esc(state.dbTitle || "Family_Quest_DB")}" style="width:124px;" title="Database Name" />
+    <button type="button" class="rbn-btn${baseSubView === "tables" ? " is-primary" : ""}" data-base-view="tables" title="Tables">${ico("table")}<span class="rbn-lbl">Tables</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "sql" ? " is-primary" : ""}" data-base-view="sql" title="SQL Studio">${ico("sql")}<span class="rbn-lbl">SQL</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "form" ? " is-primary" : ""}" data-base-view="form" title="Data Entry Form">${ico("writer")}<span class="rbn-lbl">Form</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "report" ? " is-primary" : ""}" data-base-view="report" title="Printable Report">${ico("chart")}<span class="rbn-lbl">Report</span></button>
+    <span class="office-divider"></span>
+    <button type="button" class="rbn-btn" id="btnPyodideSqlite" title="Pyodide SQLite3">🐍<span class="rbn-lbl">${pyodideStatus === "ready" ? "SQLite✓" : pyodideStatus === "loading" ? "..." : "SQLite"}</span></button>
+    <button type="button" class="rbn-btn is-primary" id="btnExportSql" title="Save .sql">${ico("save")}<span class="rbn-lbl">Save</span></button>
+    <label class="rbn-btn" title="Open .sql">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenSql" accept=".sql,.txt" hidden /></label>
+    <button type="button" class="rbn-btn is-gold" id="btnPrintBase" title="Print Report">${ico("print")}<span class="rbn-lbl">Print</span></button>
+  `;
+}
+
 function render() {
   const totalStars = state.profiles?.[0]?.totalStars || 0;
   const doneCount = (state.completedMissionIds || []).length;
 
   appEl.innerHTML = `
-    <div class="hud-bar no-print">
-      <div class="hud-group">
-        <span class="hud-title">💼 PIXEL OFFICE ACADEMY</span>
-        <button type="button" class="btn btn-sm${state.activeApp === "writer" ? " btn-primary" : ""}" data-switch-app="writer">📝 Writer (.docx)</button>
-        <button type="button" class="btn btn-sm${state.activeApp === "sheets" ? " btn-primary" : ""}" data-switch-app="sheets">📊 Sheets (.xlsx)</button>
-        <button type="button" class="btn btn-sm${state.activeApp === "slides" ? " btn-primary" : ""}" data-switch-app="slides">🎨 Slides (.pptx)</button>
-        <button type="button" class="btn btn-sm${state.activeApp === "base" ? " btn-primary" : ""}" data-switch-app="base">🗄️ Base (.sql)</button>
+    <header class="office-dock no-print">
+      <div class="office-topbar">
+        <div class="office-tabs">
+          <button type="button" class="office-tab${state.activeApp === "writer" ? " is-active" : ""}" data-switch-app="writer" title="Writer (.docx)">${ico("writer")}<span>Writer</span><span class="tab-ext"> (.docx)</span></button>
+          <button type="button" class="office-tab${state.activeApp === "sheets" ? " is-active" : ""}" data-switch-app="sheets" title="Sheets (.xlsx)">${ico("sheets")}<span>Sheets</span><span class="tab-ext"> (.xlsx)</span></button>
+          <button type="button" class="office-tab${state.activeApp === "slides" ? " is-active" : ""}" data-switch-app="slides" title="Slides (.pptx)">${ico("slides")}<span>Slides</span><span class="tab-ext"> (.pptx)</span></button>
+          <button type="button" class="office-tab${state.activeApp === "base" ? " is-active" : ""}" data-switch-app="base" title="Base (.sql)">${ico("base")}<span>Base</span><span class="tab-ext"> (.sql)</span></button>
+        </div>
+        <div class="office-utils">
+          <button type="button" class="office-util-btn" id="btnToggleMissions" title="Guided Missions">${ico("missions")}<span>${doneCount}/${MISSIONS.length}</span></button>
+          <span class="office-star-badge" title="Total Stars">★${totalStars}</span>
+          <a class="office-util-btn" href="./docs/index.html" target="_blank" rel="noopener" title="Help & Documentation">${ico("help")}<span class="util-lbl">Docs</span></a>
+          <button type="button" class="office-util-btn" id="btnResetDemo" title="Reset Templates">${ico("reset")}</button>
+        </div>
       </div>
-      <div class="hud-group">
-        <button type="button" class="btn btn-sm" id="btnToggleMissions">🎓 Missions (${doneCount}/${MISSIONS.length})</button>
-        <a class="btn btn-sm" href="./docs/index.html" target="_blank" rel="noopener" style="text-decoration:none;">❓ Help / Docs</a>
-        <span class="hud-pill hud-star-pill">★ ${totalStars}</span>
-        <button type="button" class="btn btn-sm" id="btnResetDemo">↺ Reset</button>
+      <div class="office-ribbon" id="officeRibbon">
+        ${renderDockedRibbon()}
       </div>
-    </div>
+    </header>
 
     <div class="office-layout${state.showMissions ? "" : " missions-collapsed"}">
       <main>
