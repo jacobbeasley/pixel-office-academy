@@ -161,6 +161,12 @@
   .rbn-btn .rbn-lbl { display: none; }
   .office-ribbon { padding: 4px 6px; }
 }
+@media (max-width: 520px) {
+  .office-tab:not(.is-active) > span { display: none; }
+  .office-tab { padding: 4px 5px; }
+  .office-util-btn { padding: 3px 5px; font-size: 11px; }
+  .office-star-badge { padding: 3px 5px; font-size: 11px; }
+}
 .office-layout {
   display: grid;
   grid-template-columns: 1fr 270px;
