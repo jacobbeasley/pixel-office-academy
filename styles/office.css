@@ -23,12 +23,18 @@
   gap: 12px;
   align-items: start;
 }
+.office-layout > main,
+.office-layout > aside,
+.office-layout > * {
+  min-width: 0;
+  max-width: 100%;
+}
 .office-layout.missions-collapsed {
   grid-template-columns: 1fr;
 }
 @media (max-width: 900px) {
   .office-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -61,10 +67,14 @@
 
 /* Sheets Grid */
 .sheet-wrap {
+  width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   background: #ffffff;
   border: 3px solid #1b2a4a;
   border-radius: 10px;
+  box-sizing: border-box;
 }
 .sheet-table {
   border-collapse: collapse;
