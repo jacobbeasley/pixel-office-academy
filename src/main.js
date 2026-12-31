@@ -128,6 +128,10 @@ function renderMissionsPanel() {
           `;
         })
         .join("")}
+      <div class="no-print" style="margin-top:12px;padding-top:10px;border-top:2px dashed #cbd5e1;text-align:center;font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);">
+        Apache-2.0 · © 2026 Jacob Beasley<br/>
+        <a href="https://github.com/jacobbeasley/pixel-office-academy" target="_blank" rel="noopener" style="color:var(--ink);font-weight:900;">🐙 GitHub Repo</a>
+      </div>
     </aside>
   `;
 }
