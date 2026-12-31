@@ -1311,7 +1311,8 @@ function bindEvents() {
     appEl.querySelector("#btnInsertCallout")?.addEventListener("click", () => { editor.insertAdjacentHTML("beforeend", `<div class="writer-stencil" data-stencil="callout">💡 Key Takeaway: Write your big idea here!</div><p></p>`); syncWriter(); });
     appEl.querySelector("#btnInsertSticker")?.addEventListener("click", () => { editor.insertAdjacentHTML("beforeend", `<div class="writer-stencil" data-stencil="sticker" style="display:flex;align-items:center;gap:10px;background:#fef3c7;border-color:#d97706;"><img src="./assets/sprites/heroes/june.png" width="44" height="44" style="image-rendering:pixelated;" /><span>⭐ Great Work! Keep writing!</span></div><p></p>`); syncWriter(); });
     appEl.querySelector("#btnExportDocx")?.addEventListener("click", () => {
-      downloadBlob(exportDocx(state.writerHtml), `${(state.writerTitle || "document").replace(/[^a-z0-9_-]/gi, "_")}.docx`, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      const bytes = exportDocx(state.writerHtml, { font: state.writerFont, size: state.writerSize, margin: state.writerMargin });
+      downloadBlob(bytes, `${(state.writerTitle || "document").replace(/[^a-z0-9_-]/gi, "_")}.docx`, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
       state.flags.exportedDocx = true; persist(true); showToast("💾 Exported .docx file!");
     });
     appEl.querySelector("#inpOpenDocx")?.addEventListener("change", async (e) => {

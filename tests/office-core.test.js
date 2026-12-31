@@ -38,13 +38,36 @@ test("same-origin isolation & brand-neutrality guard (zero restricted vendor ref
   }
 });
 
-test("genuine .docx ZIP+XML export & import round-trip", async () => {
-  const html = "<h1>Solar System</h1><p>Earth is <b>awesome</b> and <i>bright</i>!</p>";
-  const zipBytes = exportDocx(html);
+test("genuine .docx ZIP+XML export & import round-trip (headings, styles, lists, alignment, colors, tables)", async () => {
+  const html = `
+    <h1 style="text-align:center;">Solar System</h1>
+    <p>Earth is <b>awesome</b>, <i>bright</i>, and <span style="color:#2563eb;background-color:#fef08a;">colorful</span>!</p>
+    <ul><li>Mercury</li><li>Venus</li></ul>
+    <ol><li>First</li><li>Second</li></ol>
+    <div class="writer-stencil" data-stencil="callout">Key Takeaway!</div>
+    <table><tr><th>Topic</th><th>Notes</th><th>Status</th></tr><tr><td>Item 1</td><td>Details...</td><td>Done</td></tr></table>
+  `;
+  const zipBytes = exportDocx(html, { font: "sans", size: "16px", margin: "normal" });
   assert.equal(zipBytes[0], 0x50);
+
+  // Verify OOXML ZIP structure includes styles.xml, document.xml.rels, <w:tbl>, <w:pgMar>, <w:jc>
+  const { readZip } = await import("../src/ooxml/zip.js");
+  const files = await readZip(zipBytes);
+  assert.ok(files.has("word/styles.xml"), "Missing word/styles.xml");
+  assert.ok(files.has("word/_rels/document.xml.rels"), "Missing word/_rels/document.xml.rels");
+  const docXml = files.get("word/document.xml");
+  assert.ok(docXml.includes("<w:tbl>"), "Expected genuine OOXML <w:tbl>");
+  assert.ok(docXml.includes("<w:tblHeader/>"), "Expected header row marker");
+  assert.ok(docXml.includes('w:fill="FFF3C4"'), "Expected table header shading");
+  assert.ok(docXml.includes('<w:jc w:val="center"/>'), "Expected center alignment");
+  assert.ok(docXml.includes('<w:color w:val="2563EB"/>'), "Expected inline text color");
+  assert.ok(docXml.includes('<w:pgMar w:top="1440"'), "Expected page margins");
+  assert.ok(docXml.includes("•  ") && docXml.includes("1.  "), "Expected bulleted & numbered list prefixes");
+
   const restored = await importDocx(zipBytes);
-  assert.ok(restored.includes("<h1>Solar System</h1>"));
+  assert.ok(restored.includes("Solar System"));
   assert.ok(restored.includes("<b>awesome</b>"));
+  assert.ok(restored.includes("<table>") && restored.includes("<th>") && restored.includes("<td>Details...</td>"));
 });
 
 test("multi-sheet .xlsx ZIP+XML round-trip + 32+ formulas + cross-sheet refs + Pivot Table", async () => {
