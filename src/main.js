@@ -431,6 +431,7 @@ function render() {
       </div>
       <div class="hud-group">
         <button type="button" class="btn btn-sm" id="btnToggleMissions">🎓 Missions (${doneCount}/${MISSIONS.length})</button>
+        <a class="btn btn-sm" href="./docs/index.html" target="_blank" rel="noopener" style="text-decoration:none;" title="Open Full Documentation & Training Course in a new tab">❓ Help / Docs</a>
         <span class="hud-pill hud-star-pill">★ ${totalStars}</span>
         <button type="button" class="btn btn-sm" id="btnResetDemo" title="Reset starter templates">↺ Reset</button>
       </div>

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pixel Office Academy — Documentation & Training Course</title>
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="stylesheet" href="../styles/main.css" />
+    <style>
+      .docs-grid { display: grid; grid-template-columns: 230px 1fr; gap: 14px; align-items: start; }
+      @media (max-width: 760px) { .docs-grid { grid-template-columns: 1fr; } }
+      .docs-nav { display: flex; flex-direction: column; gap: 6px; }
+      .docs-body { background: #fff; border: 3px solid #1b2a4a; border-radius: 12px; padding: 22px 26px; line-height: 1.65; color: #1b2a4a; }
+      .docs-body h1 { margin-top: 0; border-bottom: 3px solid #fef3c7; padding-bottom: 8px; }
+      .docs-body h2 { margin-top: 22px; color: #1e40af; }
+      .docs-body pre { background: #0f172a; color: #f8fafc; padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; }
+      .docs-body code { background: #f1f5f9; padding: 2px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.92em; }
+      .docs-body pre code { background: transparent; padding: 0; }
+      .docs-body table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+      .docs-body th, .docs-body td { border: 2px solid #cbd5e1; padding: 8px 10px; text-align: left; }
+      .docs-body th { background: #fef3c7; color: #1b2a4a; }
+      .docs-body img { max-width: 100%; border: 3px solid #1b2a4a; border-radius: 10px; margin: 10px 0; box-shadow: 0 4px 0 #cbd5e1; }
+    </style>
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="hud-bar">
+        <div class="hud-group">
+          <span class="hud-title">📚 PIXEL OFFICE ACADEMY — DOCS & TRAINING COURSE</span>
+        </div>
+        <div class="hud-group">
+          <a class="btn btn-primary btn-sm" href="../index.html" style="text-decoration:none;">◀ Back to Office App</a>
+        </div>
+      </div>
+
+      <div class="docs-grid">
+        <aside class="pixel-panel" style="padding:12px;">
+          <div style="font-family:var(--font-mono);font-weight:900;font-size:13px;margin-bottom:8px;">📖 COURSE GUIDES</div>
+          <nav class="docs-nav" id="docsNav">
+            <button type="button" class="btn btn-sm btn-primary" data-doc="README.md">🏠 Overview</button>
+            <button type="button" class="btn btn-sm" data-doc="writer-guide.md">📝 Writer (.docx)</button>
+            <button type="button" class="btn btn-sm" data-doc="sheets-guide.md">📊 Sheets (.xlsx)</button>
+            <button type="button" class="btn btn-sm" data-doc="slides-guide.md">🎨 Slides (.pptx)</button>
+            <button type="button" class="btn btn-sm" data-doc="base-guide.md">🗄️ Base (.sql)</button>
+            <button type="button" class="btn btn-sm" data-doc="curriculum.md">🎓 20-Mission Syllabus</button>
+          </nav>
+        </aside>
+        <main class="docs-body" id="docsContent">Loading documentation...</main>
+      </div>
+    </div>
+
+    <script type="module">
+      function esc(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+      function inlineFmt(s) {
+        return s
+          .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1" />')
+          .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => {
+            if (href.endsWith(".md")) return `<a href="#${href.replace(/^\.\//, "")}" data-md-link="${href.replace(/^\.\//, "")}">${label}</a>`;
+            return `<a href="${href}" target="_blank" rel="noopener">${label}</a>`;
+          })
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+      }
+      function renderMarkdown(md) {
+        const lines = md.replace(/\r\n/g, "\n").split("\n");
+        let html = "", inCode = false, inUl = false, inOl = false, inTable = false;
+        const closeLists = () => {
+          if (inUl) { html += "</ul>"; inUl = false; }
+          if (inOl) { html += "</ol>"; inOl = false; }
+          if (inTable) { html += "</tbody></table>"; inTable = false; }
+        };
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (line.startsWith("```")) {
+            closeLists();
+            if (!inCode) { inCode = true; html += "<pre><code>"; }
+            else { inCode = false; html += "</code></pre>"; }
+            continue;
+          }
+          if (inCode) { html += esc(line) + "\n"; continue; }
+          if (!line.trim()) { closeLists(); continue; }
+          if (line.startsWith("|")) {
+            if (!inTable) {
+              closeLists();
+              const headers = line.split("|").slice(1, -1).map((c) => `<th>${inlineFmt(c.trim())}</th>`).join("");
+              html += `<table><thead><tr>${headers}</tr></thead><tbody>`;
+              inTable = true;
+              if (lines[i + 1] && lines[i + 1].includes("---")) i++;
+            } else {
+              const cells = line.split("|").slice(1, -1).map((c) => `<td>${inlineFmt(c.trim())}</td>`).join("");
+              html += `<tr>${cells}</tr>`;
+            }
+            continue;
+          }
+          if (line.startsWith("# ")) { closeLists(); html += `<h1>${inlineFmt(line.slice(2))}</h1>`; continue; }
+          if (line.startsWith("## ")) { closeLists(); html += `<h2>${inlineFmt(line.slice(3))}</h2>`; continue; }
+          if (line.startsWith("### ")) { closeLists(); html += `<h3>${inlineFmt(line.slice(4))}</h3>`; continue; }
+          if (/^[-*]\s+/.test(line)) {
+            if (!inUl) { closeLists(); html += "<ul>"; inUl = true; }
+            html += `<li>${inlineFmt(line.replace(/^[-*]\s+/, ""))}</li>`;
+            continue;
+          }
+          if (/^\d+\.\s+/.test(line)) {
+            if (!inOl) { closeLists(); html += "<ol>"; inOl = true; }
+            html += `<li>${inlineFmt(line.replace(/^\d+\.\s+/, ""))}</li>`;
+            continue;
+          }
+          closeLists();
+          html += `<p>${inlineFmt(line)}</p>`;
+        }
+        closeLists();
+        return html;
+      }
+
+      const contentEl = document.getElementById("docsContent");
+      const navBtns = Array.from(document.querySelectorAll("[data-doc]"));
+
+      async function loadDoc(file) {
+        navBtns.forEach((b) => b.classList.toggle("btn-primary", b.dataset.doc === file));
+        try {
+          const res = await fetch(`./${file}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const md = await res.text();
+          contentEl.innerHTML = renderMarkdown(md);
+          contentEl.querySelectorAll("[data-md-link]").forEach((a) => {
+            a.addEventListener("click", (e) => { e.preventDefault(); loadDoc(a.dataset.mdLink); });
+          });
+        } catch (err) {
+          contentEl.innerHTML = `<p>Could not load ${esc(file)}: ${esc(err.message)}</p>`;
+        }
+      }
+
+      navBtns.forEach((b) => b.addEventListener("click", () => { location.hash = b.dataset.doc; loadDoc(b.dataset.doc); }));
+      const initial = location.hash ? location.hash.slice(1) : "README.md";
+      loadDoc(navBtns.some((b) => b.dataset.doc === initial) ? initial : "README.md");
+    </script>
+  </body>
+</html>

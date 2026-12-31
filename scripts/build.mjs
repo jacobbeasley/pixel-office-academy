@@ -4,7 +4,7 @@ import path from "node:path";
 
 const ROOT = process.cwd();
 const DIST = path.join(ROOT, "dist");
-const COPY_DIRS = ["styles", "src", "assets"];
+const COPY_DIRS = ["styles", "src", "assets", "docs"];
 const COPY_FILES = ["favicon.svg", "LICENSE", "manifest.webmanifest"];
 
 function walkFiles(dir) {
