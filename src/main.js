@@ -1498,6 +1498,35 @@ function modifyWriterTable(action, editor, syncWriter) {
   if (action === "delTable") render();
 }
 
+function openAboutOfficeModal() {
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="aboutOfficeBackdrop">
+      <div class="modal-card" style="max-width:480px;text-align:left;">
+        <div class="section-head" style="margin-bottom:8px;">
+          <h2 style="margin:0;">💼 About Pixel Office Academy</h2>
+          <button type="button" class="btn btn-sm" id="btnCloseAbout">✕</button>
+        </div>
+        <p style="font-size:13px;line-height:1.55;margin:0 0 10px;">
+          A zero-dependency, offline-capable browser productivity suite &amp; learning academy supporting open <strong>.docx</strong>, <strong>.xlsx</strong>, <strong>.pptx</strong>, <strong>.sql</strong>, <strong>.csv</strong>, and <strong>.json</strong> files — built for students and families!
+        </p>
+        <div class="pixel-panel-soft" style="padding:10px 12px;margin-bottom:12px;font-family:var(--font-mono);font-size:12px;line-height:1.6;">
+          <strong>Author:</strong> Jacob Beasley<br/>
+          <strong>Copyright:</strong> © 2026 Jacob Beasley<br/>
+          <strong>License:</strong> Apache License, Version 2.0 (see <code>LICENSE</code> &amp; <code>NOTICE</code>)
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+          <a class="btn btn-sm" href="https://jacobbeasley.github.io/family-quest-arcade/" style="text-decoration:none;">🕹️ Family Quest Arcade</a>
+          <a class="btn btn-sm" href="./docs/index.html" target="_blank" rel="noopener" style="text-decoration:none;">📚 Docs</a>
+          <a class="btn btn-primary btn-sm" href="https://github.com/jacobbeasley/pixel-office-academy" target="_blank" rel="noopener" style="text-decoration:none;">🐙 GitHub Repo</a>
+        </div>
+      </div>
+    </div>
+  `;
+  const close = () => { modalRoot.innerHTML = ""; };
+  modalRoot.querySelector("#btnCloseAbout")?.addEventListener("click", close);
+  modalRoot.querySelector("#aboutOfficeBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "aboutOfficeBackdrop") close(); });
+}
+
 function render() {
   const totalStars = state.profiles?.[0]?.totalStars || 0;
   const doneCount = (state.completedMissionIds || []).length;
@@ -1519,6 +1548,7 @@ function render() {
           <button type="button" class="office-util-btn" id="btnToggleMissions" title="Toggle Guided Missions Panel">${ico("missions")}<span>${doneCount}/${MISSIONS.length}</span></button>
           <span class="office-star-badge" title="Total Stars">★${totalStars}</span>
           <a class="office-util-btn" href="./docs/index.html" target="_blank" rel="noopener" title="Help & Documentation">${ico("help")}<span class="util-lbl">Docs</span></a>
+          <button type="button" class="office-util-btn" id="btnAboutOffice" title="About Pixel Office Academy & License">ℹ️<span class="util-lbl">About</span></button>
           <button type="button" class="office-util-btn" id="btnResetDemo" title="Reset Templates">${ico("reset")}</button>
         </div>
       </div>
@@ -1546,6 +1576,7 @@ function bindEvents() {
   appEl.querySelectorAll("[data-ribbon-tab]").forEach((b) => b.addEventListener("click", () => { ribbonTab = b.dataset.ribbonTab; render(); }));
   appEl.querySelector("#activeDocTitle")?.addEventListener("input", (e) => { setActiveDocTitle(e.target.value); persist(false); });
   appEl.querySelector("#btnToggleMissions")?.addEventListener("click", () => { state.showMissions = !state.showMissions; persist(true); });
+  appEl.querySelector("#btnAboutOffice")?.addEventListener("click", openAboutOfficeModal);
   appEl.querySelector("#btnResetDemo")?.addEventListener("click", () => {
     const keepMissions = state.completedMissionIds, keepFlags = state.flags;
     state = { ...defaultOfficeState(), activeApp: state.activeApp, completedMissionIds: keepMissions, flags: keepFlags };
