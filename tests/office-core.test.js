@@ -7,6 +7,15 @@ import { exportXlsx, importXlsxWorkbook } from "../src/ooxml/xlsx.js";
 import { exportPptx, importPptx } from "../src/ooxml/pptx.js";
 import { evaluateCell, computePivotTable } from "../src/formula-engine.js";
 import { createStarterDatabase, runSql, exportSqlScript, importSqlScript, exportTableCsv } from "../src/sql-engine.js";
+import {
+  parseDelimitedText,
+  buildDraftFromMatrix,
+  buildDraftFromJson,
+  parseXlsxToMatrices,
+  materializeImportedTable,
+  exportDatabaseToXlsx,
+  computeDashboardMetric
+} from "../src/data-io.js";
 import { MISSIONS, evaluateMissions } from "../src/missions.js";
 import { defaultOfficeState, STORAGE_KEY } from "../src/storage.js";
 
@@ -19,7 +28,7 @@ test("same-origin isolation & brand-neutrality guard (zero restricted vendor ref
 
   const filesToCheck = [
     "index.html", "README.md", "manifest.webmanifest",
-    "src/main.js", "src/missions.js", "src/sql-engine.js", "src/formula-engine.js",
+    "src/main.js", "src/missions.js", "src/sql-engine.js", "src/data-io.js", "src/formula-engine.js",
     "src/ooxml/zip.js", "src/ooxml/docx.js", "src/ooxml/xlsx.js", "src/ooxml/pptx.js",
     "docs/README.md", "docs/writer-guide.md", "docs/sheets-guide.md", "docs/slides-guide.md", "docs/base-guide.md", "docs/curriculum.md"
   ];
@@ -138,4 +147,41 @@ test("all 20 guided missions (Writer, Sheets, Slides, Base) evaluate accurately"
   assert.ok(res.completedIds.includes("w1"));
   assert.ok(res.completedIds.includes("s2"));
   assert.ok(res.totalStars > 0);
+});
+
+test("Pixel Base Multi-Format Import/Export (CSV, TSV, JSON, multi-sheet .xlsx) & Dashboard Aggregations", async () => {
+  // Quoted CSV parsing + type inference + materialization
+  const csv = 'id,name,score,active,joined\n1,"Erica, Jr.",98.5,true,2026-01-15\n2,"William",84.0,false,2026-02-20';
+  const matrix = parseDelimitedText(csv);
+  assert.equal(matrix.length, 3);
+  assert.equal(matrix[1][1], "Erica, Jr.");
+  const draft = buildDraftFromMatrix(matrix, true);
+  assert.deepEqual(draft.columns.map((c) => c.type), ["INTEGER", "TEXT", "REAL", "BOOLEAN", "DATE"]);
+  const tbl = materializeImportedTable(draft.columns, draft.rawRows);
+  assert.equal(tbl.rows.length, 2);
+  assert.equal(tbl.rows[0].score, 98.5);
+  assert.equal(tbl.rows[0].id, 1);
+
+  // JSON import
+  const jDraft = buildDraftFromJson('[{"world":"Nursery","stars":3},{"world":"Dungeon","stars":5}]');
+  const jTbl = materializeImportedTable(jDraft.columns, jDraft.rawRows);
+  assert.equal(jTbl.rows.length, 2);
+  assert.equal(jTbl.columns[1].type, "INTEGER");
+
+  // Multi-sheet .xlsx database export & import round-trip
+  const db = createStarterDatabase();
+  const xlsxBytes = exportDatabaseToXlsx(db);
+  const sheets = await parseXlsxToMatrices(xlsxBytes);
+  assert.equal(sheets.length, 2);
+  assert.equal(sheets[0].name, "heroes");
+  assert.equal(sheets[1].name, "quests");
+  assert.equal(sheets[0].matrix.length, 5); // 1 header + 4 rows
+
+  // Dashboard metric aggregations
+  const kpiStars = computeDashboardMetric(db.tables.quests, { agg: "SUM", valueCol: "stars" });
+  assert.equal(kpiStars.scalar, 20);
+  const byWorld = computeDashboardMetric(db.tables.quests, { agg: "SUM", groupCol: "world", valueCol: "stars" });
+  assert.ok(byWorld.groups.length >= 4);
+  const avgLevel = computeDashboardMetric(db.tables.heroes, { agg: "AVG", valueCol: "level" });
+  assert.ok(avgLevel.scalar > 0);
 });

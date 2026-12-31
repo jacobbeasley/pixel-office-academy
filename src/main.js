@@ -5,6 +5,16 @@ import { exportDocx, importDocx } from "./ooxml/docx.js";
 import { exportXlsx, importXlsxWorkbook } from "./ooxml/xlsx.js";
 import { exportPptx, importPptx } from "./ooxml/pptx.js";
 import { runSql, exportSqlScript, importSqlScript, exportTableCsv, createStarterDatabase } from "./sql-engine.js";
+import {
+  parseDelimitedText,
+  sanitizeIdentifier,
+  buildDraftFromMatrix,
+  buildDraftFromJson,
+  parseXlsxToMatrices,
+  materializeImportedTable,
+  exportDatabaseToXlsx,
+  computeDashboardMetric
+} from "./data-io.js";
 import { initPwa } from "./pwa.js";
 
 initPwa();
@@ -17,13 +27,14 @@ let activeSlideIdx = 0;
 let selectedSlideItemId = null;
 let showPivot = false;
 let pivotGroupCol = "A", pivotValCol = "B", pivotAgg = "SUM";
-let baseSubView = "tables"; // tables | design | sql | form | report
+let baseSubView = "tables"; // tables | design | sql | form | report | dashboard
 let activeTableName = "heroes";
 let dbSearch = "";
 let dbSortCol = "";
 let dbSortAsc = true;
 let formRecordIdx = -1; // -1 = New Record mode, 0..n-1 = Editing existing record
 let reportSource = "join"; // join | table:<name>
+let dashDraft = { type: "bar", title: "", table: "quests", groupCol: "world", valueCol: "stars", agg: "SUM", color: "#0f766e" };
 let lastSqlResult = null;
 let pyodideInstance = null;
 let pyodideStatus = "offline";
@@ -603,7 +614,495 @@ function renderBaseWorkspace() {
     `;
   }
 
+  if (baseSubView === "dashboard") {
+    const widgets = ensureDashboards();
+    if (!state.db.tables[dashDraft.table]) dashDraft.table = tableNames[0];
+    const dTbl = state.db.tables[dashDraft.table];
+    const dCols = dTbl.columns.map((c) => c.name);
+    if (!dCols.includes(dashDraft.groupCol)) dashDraft.groupCol = dCols[0] || "";
+    if (!dCols.includes(dashDraft.valueCol)) dashDraft.valueCol = dCols[dCols.length - 1] || dCols[0] || "";
+
+    bodyHtml = `
+      <div class="pixel-panel" style="padding:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <strong style="font-family:var(--font-mono);font-size:14px;">📈 Interactive Dashboard: ${esc(state.dbTitle || "Database")}</strong>
+          <button type="button" class="btn btn-gold btn-sm no-print" id="btnPrintDash">🖨️ Print Dashboard</button>
+        </div>
+
+        <div class="pixel-panel-soft no-print" style="padding:10px;margin-bottom:12px;">
+          <div style="font-family:var(--font-mono);font-size:12px;font-weight:900;margin-bottom:6px;">➕ Add Dashboard Widget</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <select id="dwType" class="pixel-input" style="padding:4px 6px;font-size:12px;">
+              <option value="kpi"${dashDraft.type === "kpi" ? " selected" : ""}>KPI Card</option>
+              <option value="bar"${dashDraft.type === "bar" ? " selected" : ""}>Bar Chart</option>
+              <option value="line"${dashDraft.type === "line" ? " selected" : ""}>Line Chart</option>
+              <option value="pie"${dashDraft.type === "pie" ? " selected" : ""}>Pie Chart</option>
+              <option value="table"${dashDraft.type === "table" ? " selected" : ""}>Top-N Table</option>
+            </select>
+            <input id="dwTitle" class="pixel-input" type="text" value="${esc(dashDraft.title)}" placeholder="Widget title (optional)" style="width:155px;padding:4px 7px;font-size:12px;" />
+            <select id="dwTable" class="pixel-input" style="padding:4px 6px;font-size:12px;">
+              ${tableNames.map((t) => `<option value="${esc(t)}"${t === dashDraft.table ? " selected" : ""}>Table: ${esc(t)}</option>`).join("")}
+            </select>
+            ${dashDraft.type !== "kpi" ? `<select id="dwGroup" class="pixel-input" style="padding:4px 6px;font-size:12px;" title="Group By Column">
+              ${dCols.map((c) => `<option value="${esc(c)}"${c === dashDraft.groupCol ? " selected" : ""}>Group: ${esc(c)}</option>`).join("")}
+            </select>` : ""}
+            <select id="dwAgg" class="pixel-input" style="padding:4px 6px;font-size:12px;" title="Aggregation">
+              ${["COUNT", "SUM", "AVG", "MIN", "MAX"].map((a) => `<option value="${a}"${a === dashDraft.agg ? " selected" : ""}>${a}</option>`).join("")}
+            </select>
+            ${dashDraft.agg !== "COUNT" ? `<select id="dwVal" class="pixel-input" style="padding:4px 6px;font-size:12px;" title="Value Column">
+              ${dCols.map((c) => `<option value="${esc(c)}"${c === dashDraft.valueCol ? " selected" : ""}>Col: ${esc(c)}</option>`).join("")}
+            </select>` : ""}
+            <input id="dwColor" type="color" value="${esc(dashDraft.color)}" title="Accent Color" style="width:28px;height:28px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;" />
+            <button type="button" class="btn btn-primary btn-sm" id="btnAddDashWidget">+ Add Widget</button>
+          </div>
+        </div>
+
+        ${widgets.length === 0
+          ? `<div class="pixel-panel-soft" style="padding:18px;text-align:center;font-family:var(--font-mono);font-size:12.5px;color:var(--ink-muted);">No widgets yet — use the builder bar above to add KPI cards, charts, or summary tables!</div>`
+          : `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;">
+              ${widgets.map((w, idx) => `
+                <div class="pixel-panel-soft" style="padding:10px 12px;border-top:4px solid ${esc(w.color || "#0f766e")};display:flex;flex-direction:column;gap:8px;min-width:0;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong style="font-family:var(--font-mono);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(w.title)}</strong>
+                    <div class="no-print" style="display:flex;gap:3px;flex-shrink:0;">
+                      <button type="button" class="btn btn-sm" data-dw-left="${idx}" ${idx === 0 ? "disabled" : ""} style="padding:2px 5px;font-size:11px;" title="Move Left">◀</button>
+                      <button type="button" class="btn btn-sm" data-dw-right="${idx}" ${idx === widgets.length - 1 ? "disabled" : ""} style="padding:2px 5px;font-size:11px;" title="Move Right">▶</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-dw-del="${idx}" style="padding:2px 6px;font-size:11px;" title="Remove Widget">✕</button>
+                    </div>
+                  </div>
+                  ${renderDashboardWidgetBody(w)}
+                </div>
+              `).join("")}
+            </div>`
+        }
+      </div>
+    `;
+  }
+
   return `<div>${bodyHtml}</div>`;
+}
+
+function ensureDashboards() {
+  if (!Array.isArray(state.dbDashboard)) {
+    state.dbDashboard = [
+      { id: "w_kpi_stars", type: "kpi", title: "Total Quest Stars", table: "quests", agg: "SUM", groupCol: "", valueCol: "stars", color: "#d97706" },
+      { id: "w_kpi_heroes", type: "kpi", title: "Active Heroes", table: "heroes", agg: "COUNT", groupCol: "", valueCol: "id", color: "#2563eb" },
+      { id: "w_bar_worlds", type: "bar", title: "Stars by World", table: "quests", agg: "SUM", groupCol: "world", valueCol: "stars", color: "#0f766e" },
+      { id: "w_pie_spec", type: "pie", title: "Heroes by Specialty", table: "heroes", agg: "COUNT", groupCol: "specialty", valueCol: "id", color: "#7c3aed" }
+    ];
+  }
+  return state.dbDashboard;
+}
+
+function renderDashboardWidgetBody(w) {
+  const tbl = state.db.tables[w.table];
+  if (!tbl) return `<div style="font-size:12px;color:#b91c1c;">Table "${esc(w.table)}" was removed.</div>`;
+  const metric = computeDashboardMetric(tbl, { agg: w.agg, groupCol: w.type === "kpi" ? "" : w.groupCol, valueCol: w.valueCol });
+  const accent = w.color || "#0f766e";
+
+  if (w.type === "kpi") {
+    return `
+      <div style="text-align:center;padding:12px 4px;">
+        <div style="font-family:var(--font-mono);font-size:34px;font-weight:900;color:${esc(accent)};line-height:1.1;">${esc(metric.scalar)}</div>
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-top:4px;">${esc(w.agg)}(${esc(w.agg === "COUNT" ? "*" : w.valueCol)}) · ${esc(w.table)} (${tbl.rows.length} rows)</div>
+      </div>
+    `;
+  }
+
+  const groups = metric.groups.slice(0, 8);
+  if (groups.length === 0) {
+    return `<div style="font-size:12px;color:var(--ink-muted);padding:10px 0;">No rows available in "${esc(w.table)}".</div>`;
+  }
+
+  if (w.type === "table") {
+    const sorted = [...groups].sort((a, b) => b.value - a.value);
+    return `
+      <div class="sheet-wrap">
+        <table class="sheet-table" style="font-size:12px;">
+          <thead><tr><th>${esc(w.groupCol)}</th><th>${esc(w.agg)}</th><th>Rows</th></tr></thead>
+          <tbody>
+            ${sorted.map((g) => `<tr><td style="padding:4px 6px;">${esc(g.label)}</td><td style="padding:4px 6px;font-weight:800;">${esc(g.value)}</td><td style="padding:4px 6px;">${g.count}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  const maxV = Math.max(1, ...groups.map((g) => Math.abs(g.value)));
+
+  if (w.type === "bar") {
+    const bw = Math.floor(260 / Math.max(groups.length, 1));
+    const bars = groups.map((g, i) => {
+      const h = Math.max(6, Math.round((Math.max(0, g.value) / maxV) * 95));
+      const x = 18 + i * bw;
+      const lbl = g.label.length > 9 ? `${g.label.slice(0, 8)}…` : g.label;
+      return `
+        <rect x="${x}" y="${115 - h}" width="${Math.max(14, bw - 10)}" height="${h}" rx="3" fill="${esc(accent)}" />
+        <text x="${x + Math.max(14, bw - 10) / 2}" y="${110 - h}" text-anchor="middle" font-size="10" font-weight="bold" fill="#1b2a4a">${esc(g.value)}</text>
+        <text x="${x + Math.max(14, bw - 10) / 2}" y="132" text-anchor="middle" font-size="9.5" fill="#475569">${esc(lbl)}</text>
+      `;
+    }).join("");
+    return `<svg viewBox="0 0 300 142" style="width:100%;height:auto;max-height:165px;">${bars}<line x1="12" y1="116" x2="290" y2="116" stroke="#94a3b8" stroke-width="1.5" /></svg>`;
+  }
+
+  if (w.type === "line") {
+    const step = groups.length > 1 ? 250 / (groups.length - 1) : 0;
+    const pts = groups.map((g, i) => {
+      const x = 25 + i * step;
+      const y = 110 - Math.round((Math.max(0, g.value) / maxV) * 88);
+      return { x, y, g };
+    });
+    const poly = pts.map((p) => `${p.x},${p.y}`).join(" ");
+    const dots = pts.map((p) => {
+      const lbl = p.g.label.length > 8 ? `${p.g.label.slice(0, 7)}…` : p.g.label;
+      return `
+        <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="${esc(accent)}" stroke="#fff" stroke-width="1.5" />
+        <text x="${p.x}" y="${p.y - 8}" text-anchor="middle" font-size="10" font-weight="bold" fill="#1b2a4a">${esc(p.g.value)}</text>
+        <text x="${p.x}" y="132" text-anchor="middle" font-size="9.5" fill="#475569">${esc(lbl)}</text>
+      `;
+    }).join("");
+    return `<svg viewBox="0 0 300 142" style="width:100%;height:auto;max-height:165px;"><polyline fill="none" stroke="${esc(accent)}" stroke-width="3" points="${poly}" />${dots}<line x1="14" y1="116" x2="288" y2="116" stroke="#94a3b8" stroke-width="1.5" /></svg>`;
+  }
+
+  // Pie Chart
+  const palette = ["#0f766e", "#2563eb", "#d97706", "#7c3aed", "#dc2626", "#059669", "#db2777", "#475569"];
+  const total = groups.reduce((s, g) => s + Math.max(0, g.value), 0) || 1;
+  let angle = -Math.PI / 2;
+  const slices = groups.map((g, i) => {
+    const frac = Math.max(0, g.value) / total;
+    const sweep = frac * Math.PI * 2;
+    const x1 = 65 + 52 * Math.cos(angle);
+    const y1 = 65 + 52 * Math.sin(angle);
+    angle += sweep;
+    const x2 = 65 + 52 * Math.cos(angle);
+    const y2 = 65 + 52 * Math.sin(angle);
+    const large = sweep > Math.PI ? 1 : 0;
+    const col = palette[i % palette.length];
+    return frac >= 0.999
+      ? `<circle cx="65" cy="65" r="52" fill="${col}" />`
+      : `<path d="M65,65 L${x1.toFixed(1)},${y1.toFixed(1)} A52,52 0 ${large},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${col}" stroke="#fff" stroke-width="1.5" />`;
+  }).join("");
+  const legend = groups.map((g, i) => `
+    <div style="display:flex;align-items:center;gap:5px;font-family:var(--font-mono);font-size:11px;">
+      <span style="width:10px;height:10px;border-radius:2px;background:${palette[i % palette.length]};flex-shrink:0;"></span>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(g.label)}: <strong>${esc(g.value)}</strong></span>
+    </div>
+  `).join("");
+  return `
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <svg viewBox="0 0 130 130" style="width:118px;height:118px;flex-shrink:0;">${slices}</svg>
+      <div style="display:flex;flex-direction:column;gap:4px;min-width:100px;flex:1;">${legend}</div>
+    </div>
+  `;
+}
+
+function openImportWizardModal() {
+  let step = 1; // 1 = source picker, 2 = schema & preview, 3 = sql confirm
+  let sourceKind = ""; // csv | xlsx | json | sql
+  let tableName = "imported_data";
+  let importMode = "create"; // create | append
+  let appendTarget = activeTableName;
+  let hasHeader = true;
+  let rawMatrix = [];
+  let xlsxSheets = [];
+  let xlsxSheetIdx = 0;
+  let draft = { columns: [], rawRows: [] };
+  let sqlParsedDb = null;
+  let sqlMode = "merge"; // merge | replace
+  let pasteText = "";
+  let errorMsg = "";
+
+  const SAMPLE_CSV = `id,student,subject,score,grade\n1,Erica,Math,96,A\n2,William,Science,88,B\n3,June,History,94,A\n4,Rosie,Math,91,A\n5,Shelby,Science,85,B`;
+
+  function rebuildFromMatrix() {
+    draft = buildDraftFromMatrix(rawMatrix, hasHeader);
+  }
+
+  function draw() {
+    const existingTables = Object.keys(state.db.tables);
+    if (!existingTables.includes(appendTarget)) appendTarget = existingTables[0] || "";
+
+    let inner = "";
+    if (step === 1) {
+      inner = `
+        <p style="font-size:12.5px;color:var(--ink-muted);margin:0 0 10px;">Import datasets from <strong>CSV / TSV</strong>, <strong>Spreadsheet (.xlsx)</strong>, <strong>JSON</strong>, or <strong>SQL (.sql)</strong> files — or paste tabular data below.</p>
+        ${errorMsg ? `<div style="background:#fee2e2;color:#991b1b;padding:7px 10px;border-radius:8px;font-family:var(--font-mono);font-size:12px;margin-bottom:8px;">⚠️ ${esc(errorMsg)}</div>` : ""}
+        <div class="pixel-panel-soft" style="padding:12px;margin-bottom:10px;text-align:center;">
+          <label class="btn btn-primary" style="cursor:pointer;">
+            📂 Choose File (.csv, .tsv, .xlsx, .json, .sql)
+            <input type="file" id="wizFileInp" accept=".csv,.tsv,.xlsx,.json,.sql,.txt" hidden />
+          </label>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:12px;font-weight:900;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;">
+          <span>Or Paste CSV / TSV / JSON Data:</span>
+          <button type="button" class="btn btn-sm" id="wizLoadSample">✨ Load Sample CSV</button>
+        </div>
+        <textarea id="wizPaste" class="pixel-input" rows="5" placeholder="name,score,level&#10;Erica,95,8&#10;William,88,6" style="width:100%;font-family:var(--font-mono);font-size:12px;box-sizing:border-box;margin-bottom:10px;">${esc(pasteText)}</textarea>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-sm" id="wizCancel">Cancel</button>
+          <button type="button" class="btn btn-gold btn-sm" id="wizParsePaste">Next: Configure Schema ▶</button>
+        </div>
+      `;
+    } else if (step === 3 && sqlParsedDb) {
+      const parsedNames = Object.keys(sqlParsedDb.tables);
+      inner = `
+        <p style="font-size:13px;margin:0 0 10px;">Parsed SQL script containing <strong>${parsedNames.length} table(s)</strong>:</p>
+        <ul style="font-family:var(--font-mono);font-size:12.5px;margin:0 0 12px;padding-left:20px;">
+          ${parsedNames.map((n) => `<li><strong>${esc(n)}</strong> — ${sqlParsedDb.tables[n].columns.length} columns, ${sqlParsedDb.tables[n].rows.length} rows</li>`).join("")}
+        </ul>
+        <div style="display:flex;gap:12px;margin-bottom:12px;font-family:var(--font-mono);font-size:12.5px;">
+          <label><input type="radio" name="wizSqlMode" value="merge"${sqlMode === "merge" ? " checked" : ""} /> Merge tables into current DB</label>
+          <label><input type="radio" name="wizSqlMode" value="replace"${sqlMode === "replace" ? " checked" : ""} /> Replace entire DB</label>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <button type="button" class="btn btn-sm" id="wizBack">◀ Back</button>
+          <button type="button" class="btn btn-primary btn-sm" id="wizConfirmSql">✅ Import SQL Tables</button>
+        </div>
+      `;
+    } else {
+      const previewRows = draft.rawRows.slice(0, 5);
+      inner = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+          ${xlsxSheets.length > 1 ? `
+            <label style="font-family:var(--font-mono);font-size:12px;font-weight:900;">Worksheet:
+              <select id="wizXlsxSheet" class="pixel-input" style="padding:4px 6px;font-size:12px;">
+                ${xlsxSheets.map((s, i) => `<option value="${i}"${i === xlsxSheetIdx ? " selected" : ""}>${esc(s.name)} (${s.matrix.length} rows)</option>`).join("")}
+              </select>
+            </label>
+          ` : ""}
+          <label style="font-family:var(--font-mono);font-size:12px;font-weight:900;">Mode:
+            <select id="wizMode" class="pixel-input" style="padding:4px 6px;font-size:12px;">
+              <option value="create"${importMode === "create" ? " selected" : ""}>Create New Table</option>
+              <option value="append"${importMode === "append" ? " selected" : ""}>Append to Existing</option>
+            </select>
+          </label>
+          ${importMode === "create"
+            ? `<label style="font-family:var(--font-mono);font-size:12px;font-weight:900;">Table Name: <input id="wizTblName" class="pixel-input" value="${esc(tableName)}" style="width:140px;padding:4px 6px;font-size:12px;" /></label>`
+            : `<label style="font-family:var(--font-mono);font-size:12px;font-weight:900;">Target: <select id="wizAppendTbl" class="pixel-input" style="padding:4px 6px;font-size:12px;">${existingTables.map((t) => `<option value="${esc(t)}"${t === appendTarget ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`
+          }
+          ${sourceKind !== "json" ? `<label style="font-family:var(--font-mono);font-size:12px;font-weight:800;"><input type="checkbox" id="wizHasHeader"${hasHeader ? " checked" : ""} /> First row is header</label>` : ""}
+        </div>
+
+        <div style="font-family:var(--font-mono);font-size:12px;font-weight:900;margin-bottom:4px;">Column Schema (${draft.columns.length} detected):</div>
+        <div class="sheet-wrap" style="max-height:175px;overflow-y:auto;margin-bottom:10px;">
+          <table class="sheet-table" style="font-size:12px;">
+            <thead><tr><th>Use</th><th>Column Name</th><th>Type</th><th>🔑 PK</th></tr></thead>
+            <tbody>
+              ${draft.columns.map((c, i) => `
+                <tr>
+                  <td style="text-align:center;"><input type="checkbox" data-wc-inc="${i}"${c.include ? " checked" : ""} /></td>
+                  <td style="padding:3px;"><input class="pixel-input" data-wc-name="${i}" value="${esc(c.name)}" style="width:120px;padding:2px 5px;font-size:12px;" /></td>
+                  <td style="padding:3px;"><select class="pixel-input" data-wc-type="${i}" style="padding:2px 5px;font-size:12px;">${["INTEGER", "TEXT", "REAL", "DATE", "BOOLEAN"].map((tp) => `<option value="${tp}"${c.type === tp ? " selected" : ""}>${tp}</option>`).join("")}</select></td>
+                  <td style="text-align:center;"><input type="checkbox" data-wc-pk="${i}"${c.pk ? " checked" : ""} /></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="font-family:var(--font-mono);font-size:12px;font-weight:900;margin-bottom:4px;">Data Preview (showing ${previewRows.length} of ${draft.rawRows.length} rows):</div>
+        <div class="sheet-wrap" style="max-height:150px;overflow-y:auto;margin-bottom:10px;">
+          <table class="sheet-table" style="font-size:11.5px;">
+            <thead><tr>${draft.columns.filter((c) => c.include).map((c) => `<th>${esc(c.name)}</th>`).join("")}</tr></thead>
+            <tbody>
+              ${previewRows.map((r) => `<tr>${draft.columns.map((c, idx) => c.include ? `<td style="padding:3px 6px;">${esc(r[idx] ?? "")}</td>` : "").join("")}</tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <button type="button" class="btn btn-sm" id="wizBack">◀ Back</button>
+          <button type="button" class="btn btn-primary btn-sm" id="wizConfirm">✅ Import ${draft.rawRows.length} Row(s)</button>
+        </div>
+      `;
+    }
+
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" id="wizBackdrop">
+        <div class="modal-card" style="max-width:640px;text-align:left;">
+          <div class="section-head" style="margin-bottom:8px;">
+            <h2 style="margin:0;">📥 Dataset Import Wizard ${step === 1 ? "(Step 1/2: Source)" : "(Step 2/2: Configure)"}</h2>
+            <button type="button" class="btn btn-sm" id="wizCloseX">✕</button>
+          </div>
+          ${inner}
+        </div>
+      </div>
+    `;
+
+    const close = () => { modalRoot.innerHTML = ""; };
+    modalRoot.querySelector("#wizCloseX")?.addEventListener("click", close);
+    modalRoot.querySelector("#wizCancel")?.addEventListener("click", close);
+    modalRoot.querySelector("#wizBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "wizBackdrop") close(); });
+    modalRoot.querySelector("#wizBack")?.addEventListener("click", () => { step = 1; errorMsg = ""; draw(); });
+
+    modalRoot.querySelector("#wizLoadSample")?.addEventListener("click", () => { pasteText = SAMPLE_CSV; tableName = "student_scores"; draw(); });
+    modalRoot.querySelector("#wizPaste")?.addEventListener("input", (e) => { pasteText = e.target.value; });
+    modalRoot.querySelector("#wizParsePaste")?.addEventListener("click", () => {
+      errorMsg = "";
+      const txt = pasteText.trim();
+      if (!txt) { errorMsg = "Please choose a file or paste CSV / TSV / JSON data first."; draw(); return; }
+      try {
+        if (txt.startsWith("[") || txt.startsWith("{")) {
+          sourceKind = "json";
+          draft = buildDraftFromJson(txt);
+        } else {
+          sourceKind = "csv";
+          rawMatrix = parseDelimitedText(txt);
+          if (rawMatrix.length === 0) throw new Error("No rows detected in pasted text.");
+          rebuildFromMatrix();
+        }
+        step = 2; draw();
+      } catch (err) { errorMsg = err.message; draw(); }
+    });
+
+    modalRoot.querySelector("#wizFileInp")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      errorMsg = "";
+      const ext = file.name.split(".").pop().toLowerCase();
+      tableName = sanitizeIdentifier(file.name.replace(/\.[^.]+$/, ""), "imported_data");
+      try {
+        if (ext === "sql") {
+          sqlParsedDb = importSqlScript(await file.text());
+          if (Object.keys(sqlParsedDb.tables).length === 0) throw new Error("No tables found in SQL file.");
+          sourceKind = "sql"; step = 3; draw(); return;
+        }
+        if (ext === "xlsx") {
+          xlsxSheets = await parseXlsxToMatrices(await file.arrayBuffer());
+          xlsxSheetIdx = 0;
+          if (xlsxSheets.length === 0 || xlsxSheets[0].matrix.length === 0) throw new Error("Workbook appears empty.");
+          sourceKind = "xlsx";
+          rawMatrix = xlsxSheets[0].matrix;
+          tableName = sanitizeIdentifier(xlsxSheets[0].name, tableName);
+          rebuildFromMatrix();
+          step = 2; draw(); return;
+        }
+        if (ext === "json") {
+          sourceKind = "json";
+          draft = buildDraftFromJson(await file.text());
+          step = 2; draw(); return;
+        }
+        sourceKind = "csv";
+        rawMatrix = parseDelimitedText(await file.text(), ext === "tsv" ? "\t" : null);
+        if (rawMatrix.length === 0) throw new Error("No rows found in file.");
+        rebuildFromMatrix();
+        step = 2; draw();
+      } catch (err) { errorMsg = err.message; draw(); }
+    });
+
+    modalRoot.querySelector("#wizXlsxSheet")?.addEventListener("change", (e) => {
+      xlsxSheetIdx = Number(e.target.value);
+      rawMatrix = xlsxSheets[xlsxSheetIdx].matrix;
+      tableName = sanitizeIdentifier(xlsxSheets[xlsxSheetIdx].name, "sheet_data");
+      rebuildFromMatrix();
+      draw();
+    });
+    modalRoot.querySelector("#wizMode")?.addEventListener("change", (e) => { importMode = e.target.value; draw(); });
+    modalRoot.querySelector("#wizTblName")?.addEventListener("input", (e) => { tableName = e.target.value; });
+    modalRoot.querySelector("#wizAppendTbl")?.addEventListener("change", (e) => { appendTarget = e.target.value; });
+    modalRoot.querySelector("#wizHasHeader")?.addEventListener("change", (e) => { hasHeader = e.target.checked; rebuildFromMatrix(); draw(); });
+
+    modalRoot.querySelectorAll("[data-wc-inc]").forEach((ch) => ch.addEventListener("change", () => { draft.columns[Number(ch.dataset.wcInc)].include = ch.checked; draw(); }));
+    modalRoot.querySelectorAll("[data-wc-name]").forEach((inp) => inp.addEventListener("input", () => { draft.columns[Number(inp.dataset.wcName)].name = inp.value; }));
+    modalRoot.querySelectorAll("[data-wc-type]").forEach((sel) => sel.addEventListener("change", () => { draft.columns[Number(sel.dataset.wcType)].type = sel.value; }));
+    modalRoot.querySelectorAll("[data-wc-pk]").forEach((ch) => ch.addEventListener("change", () => { draft.columns[Number(ch.dataset.wcPk)].pk = ch.checked; }));
+
+    modalRoot.querySelectorAll('input[name="wizSqlMode"]').forEach((r) => r.addEventListener("change", () => { sqlMode = r.value; }));
+    modalRoot.querySelector("#wizConfirmSql")?.addEventListener("click", () => {
+      if (sqlMode === "replace") {
+        state.db = sqlParsedDb;
+      } else {
+        Object.assign(state.db.tables, sqlParsedDb.tables);
+      }
+      activeTableName = Object.keys(sqlParsedDb.tables)[0] || Object.keys(state.db.tables)[0];
+      baseSubView = "tables";
+      close(); persist(true);
+      showToast(`📥 Imported ${Object.keys(sqlParsedDb.tables).length} SQL table(s)!`);
+    });
+
+    modalRoot.querySelector("#wizConfirm")?.addEventListener("click", () => {
+      const mat = materializeImportedTable(draft.columns, draft.rawRows);
+      if (mat.columns.length === 0) { showToast("⚠️ Select at least one column!"); return; }
+      if (importMode === "append" && state.db.tables[appendTarget]) {
+        const target = state.db.tables[appendTarget];
+        target.rows.push(...mat.rows);
+        activeTableName = appendTarget;
+        showToast(`📥 Appended ${mat.rows.length} rows into "${appendTarget}"!`);
+      } else {
+        const cleanName = sanitizeIdentifier(tableName, "imported_data");
+        state.db.tables[cleanName] = mat;
+        activeTableName = cleanName;
+        showToast(`📥 Imported "${cleanName}" (${mat.rows.length} rows)!`);
+      }
+      state.flags.addedDbRow = true;
+      baseSubView = "tables";
+      close(); persist(true);
+    });
+  }
+  draw();
+}
+
+function openExportDatasetModal() {
+  let scope = "all"; // all | active
+  const baseSlug = (state.dbTitle || "database").replace(/[^a-z0-9_-]/gi, "_");
+
+  function draw() {
+    const tblCount = Object.keys(state.db.tables).length;
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" id="expBackdrop">
+        <div class="modal-card" style="max-width:480px;text-align:left;">
+          <div class="section-head" style="margin-bottom:8px;">
+            <h2 style="margin:0;">📤 Export Dataset</h2>
+            <button type="button" class="btn btn-sm" id="expCloseX">✕</button>
+          </div>
+          <div style="display:flex;gap:12px;margin-bottom:12px;font-family:var(--font-mono);font-size:12.5px;">
+            <label><input type="radio" name="expScope" value="all"${scope === "all" ? " checked" : ""} /> Entire Database (${tblCount} tables)</label>
+            <label><input type="radio" name="expScope" value="active"${scope === "active" ? " checked" : ""} /> Active Table (${esc(activeTableName)})</label>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" class="btn btn-primary" id="btnExpXlsx" style="justify-content:center;">📊 Spreadsheet (.xlsx)</button>
+            <button type="button" class="btn btn-gold" id="btnExpCsv" style="justify-content:center;">📄 CSV (.csv)</button>
+            <button type="button" class="btn" id="btnExpJson" style="justify-content:center;">📦 JSON (.json)</button>
+            <button type="button" class="btn" id="btnExpSql" style="justify-content:center;">🗄️ SQL Script (.sql)</button>
+          </div>
+          <p style="font-size:11.5px;color:var(--ink-muted);margin:10px 0 0;">Tip: Exporting the Entire Database as <strong>.xlsx</strong> creates a multi-sheet workbook with one worksheet per table!</p>
+        </div>
+      </div>
+    `;
+    const close = () => { modalRoot.innerHTML = ""; };
+    modalRoot.querySelector("#expCloseX")?.addEventListener("click", close);
+    modalRoot.querySelector("#expBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "expBackdrop") close(); });
+    modalRoot.querySelectorAll('input[name="expScope"]').forEach((r) => r.addEventListener("change", () => { scope = r.value; draw(); }));
+
+    modalRoot.querySelector("#btnExpXlsx")?.addEventListener("click", () => {
+      const only = scope === "active" ? activeTableName : null;
+      const bytes = exportDatabaseToXlsx(state.db, only);
+      downloadBlob(bytes, `${only || baseSlug}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      state.flags.exportedSql = true; close(); persist(true);
+      showToast(`📊 Exported ${only || baseSlug}.xlsx!`);
+    });
+    modalRoot.querySelector("#btnExpCsv")?.addEventListener("click", () => {
+      const tbl = state.db.tables[activeTableName];
+      downloadBlob(new TextEncoder().encode(exportTableCsv(tbl)), `${activeTableName}.csv`, "text/csv");
+      state.flags.exportedSql = true; close(); persist(true);
+      showToast(`📄 Exported ${activeTableName}.csv!`);
+    });
+    modalRoot.querySelector("#btnExpJson")?.addEventListener("click", () => {
+      const payload = scope === "active"
+        ? state.db.tables[activeTableName].rows
+        : Object.fromEntries(Object.entries(state.db.tables).map(([k, t]) => [k, t.rows]));
+      downloadBlob(new TextEncoder().encode(JSON.stringify(payload, null, 2)), `${scope === "active" ? activeTableName : baseSlug}.json`, "application/json");
+      state.flags.exportedSql = true; close(); persist(true);
+      showToast(`📦 Exported ${scope === "active" ? activeTableName : baseSlug}.json!`);
+    });
+    modalRoot.querySelector("#btnExpSql")?.addEventListener("click", () => {
+      const subsetDb = scope === "active" ? { tables: { [activeTableName]: state.db.tables[activeTableName] } } : state.db;
+      downloadBlob(new TextEncoder().encode(exportSqlScript(subsetDb)), `${scope === "active" ? activeTableName : baseSlug}.sql`, "application/sql");
+      state.flags.exportedSql = true; close(); persist(true);
+      showToast(`🗄️ Exported ${scope === "active" ? activeTableName : baseSlug}.sql!`);
+    });
+  }
+  draw();
 }
 
 function openPresentOverlay() {
@@ -734,11 +1233,12 @@ function renderDockedRibbon() {
     <button type="button" class="rbn-btn${baseSubView === "sql" ? " is-primary" : ""}" data-base-view="sql" title="SQL Studio">${ico("sql")}<span class="rbn-lbl">SQL</span></button>
     <button type="button" class="rbn-btn${baseSubView === "form" ? " is-primary" : ""}" data-base-view="form" title="Data Entry Form">${ico("writer")}<span class="rbn-lbl">Form</span></button>
     <button type="button" class="rbn-btn${baseSubView === "report" ? " is-primary" : ""}" data-base-view="report" title="Printable Report">${ico("chart")}<span class="rbn-lbl">Report</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "dashboard" ? " is-primary" : ""}" data-base-view="dashboard" title="Interactive Dashboards">📈<span class="rbn-lbl">Dashboards</span></button>
     <span class="office-divider"></span>
+    <button type="button" class="rbn-btn is-gold" id="btnOpenImportWizard" title="Import CSV, XLSX, JSON, or SQL">📥<span class="rbn-lbl">Import</span></button>
+    <button type="button" class="rbn-btn is-primary" id="btnOpenExportModal" title="Export XLSX, CSV, JSON, or SQL">📤<span class="rbn-lbl">Export</span></button>
     <button type="button" class="rbn-btn" id="btnPyodideSqlite" title="Pyodide SQLite3">🐍<span class="rbn-lbl">${pyodideStatus === "ready" ? "SQLite✓" : pyodideStatus === "loading" ? "..." : "SQLite"}</span></button>
-    <button type="button" class="rbn-btn is-primary" id="btnExportSql" title="Save .sql">${ico("save")}<span class="rbn-lbl">Save</span></button>
-    <label class="rbn-btn" title="Open .sql">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenSql" accept=".sql,.txt" hidden /></label>
-    <button type="button" class="rbn-btn is-gold" id="btnPrintBase" title="Print Report">${ico("print")}<span class="rbn-lbl">Print</span></button>
+    <button type="button" class="rbn-btn" id="btnPrintBase" title="Print Report / Dashboard">${ico("print")}<span class="rbn-lbl">Print</span></button>
   `;
 }
 
@@ -1171,16 +1671,54 @@ function bindEvents() {
       } catch { pyodideStatus = "offline"; showToast("⚡ Using built-in offline SQL engine!"); }
       render();
     });
-    appEl.querySelector("#btnExportSql")?.addEventListener("click", () => {
-      downloadBlob(new TextEncoder().encode(exportSqlScript(state.db)), `${(state.dbTitle || "database").replace(/[^a-z0-9_-]/gi, "_")}.sql`, "application/sql");
-      state.flags.exportedSql = true; persist(true); showToast("💾 Exported .sql script!");
+    appEl.querySelector("#btnOpenImportWizard")?.addEventListener("click", openImportWizardModal);
+    appEl.querySelector("#btnOpenExportModal")?.addEventListener("click", openExportDatasetModal);
+    appEl.querySelector("#btnPrintBase")?.addEventListener("click", () => {
+      if (baseSubView !== "dashboard") baseSubView = "report";
+      render(); setTimeout(() => window.print(), 80);
     });
-    appEl.querySelector("#inpOpenSql")?.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0]; if (!file) return;
-      try { state.db = importSqlScript(await file.text()); state.dbTitle = file.name.replace(/\.sql$/i, ""); activeTableName = Object.keys(state.db.tables)[0] || "heroes"; persist(true); showToast(`📂 Loaded ${file.name}!`); }
-      catch (err) { showToast(`⚠️ ${err.message}`); }
+    appEl.querySelector("#btnPrintDash")?.addEventListener("click", () => window.print());
+
+    // Dashboard Builder bindings
+    appEl.querySelector("#dwType")?.addEventListener("change", (e) => { dashDraft.type = e.target.value; render(); });
+    appEl.querySelector("#dwTitle")?.addEventListener("input", (e) => { dashDraft.title = e.target.value; });
+    appEl.querySelector("#dwTable")?.addEventListener("change", (e) => { dashDraft.table = e.target.value; render(); });
+    appEl.querySelector("#dwGroup")?.addEventListener("change", (e) => { dashDraft.groupCol = e.target.value; });
+    appEl.querySelector("#dwAgg")?.addEventListener("change", (e) => { dashDraft.agg = e.target.value; render(); });
+    appEl.querySelector("#dwVal")?.addEventListener("change", (e) => { dashDraft.valueCol = e.target.value; });
+    appEl.querySelector("#dwColor")?.addEventListener("input", (e) => { dashDraft.color = e.target.value; });
+    appEl.querySelector("#btnAddDashWidget")?.addEventListener("click", () => {
+      const widgets = ensureDashboards();
+      const autoTitle = dashDraft.title.trim() || `${dashDraft.agg} of ${dashDraft.agg === "COUNT" ? dashDraft.table : dashDraft.valueCol}${dashDraft.type !== "kpi" ? ` by ${dashDraft.groupCol}` : ""}`;
+      widgets.push({
+        id: `w_${Date.now()}`,
+        type: dashDraft.type,
+        title: autoTitle,
+        table: dashDraft.table,
+        groupCol: dashDraft.type === "kpi" ? "" : dashDraft.groupCol,
+        valueCol: dashDraft.valueCol,
+        agg: dashDraft.agg,
+        color: dashDraft.color
+      });
+      dashDraft.title = "";
+      persist(true);
+      showToast(`📈 Added "${autoTitle}" widget!`);
     });
-    appEl.querySelector("#btnPrintBase")?.addEventListener("click", () => { baseSubView = "report"; render(); setTimeout(() => window.print(), 80); });
+    appEl.querySelectorAll("[data-dw-left]").forEach((b) => b.addEventListener("click", () => {
+      const i = Number(b.dataset.dwLeft);
+      const w = ensureDashboards();
+      if (i > 0) { [w[i - 1], w[i]] = [w[i], w[i - 1]]; persist(true); }
+    }));
+    appEl.querySelectorAll("[data-dw-right]").forEach((b) => b.addEventListener("click", () => {
+      const i = Number(b.dataset.dwRight);
+      const w = ensureDashboards();
+      if (i < w.length - 1) { [w[i + 1], w[i]] = [w[i], w[i + 1]]; persist(true); }
+    }));
+    appEl.querySelectorAll("[data-dw-del]").forEach((b) => b.addEventListener("click", () => {
+      const w = ensureDashboards();
+      w.splice(Number(b.dataset.dwDel), 1);
+      persist(true);
+    }));
   }
 }
 
