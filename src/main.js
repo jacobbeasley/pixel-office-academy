@@ -38,6 +38,7 @@ let dashDraft = { type: "bar", title: "", table: "quests", groupCol: "world", va
 let ribbonTab = "home";
 let writerInTable = false;
 let lastWriterCell = null;
+let showMissions = true; // Session-only: always reappears on page refresh!
 let lastSqlResult = null;
 let pyodideInstance = null;
 let pyodideStatus = "offline";
@@ -105,7 +106,7 @@ function persist(reRender = false) {
 }
 
 function renderMissionsPanel() {
-  if (!state.showMissions) return "";
+  if (!showMissions) return "";
   const doneSet = new Set(state.completedMissionIds || []);
   const appMissions = MISSIONS.filter((m) => m.app === state.activeApp);
   const appDone = appMissions.filter((m) => doneSet.has(m.id)).length;
@@ -113,6 +114,7 @@ function renderMissionsPanel() {
     <aside class="pixel-panel missions-aside" style="padding:12px;">
       <div class="section-head" style="margin-bottom:8px;">
         <h2 style="font-size:14px;margin:0;">🎓 Guided Missions (${appDone}/${appMissions.length})</h2>
+        <button type="button" class="btn btn-sm" id="btnDismissMissions" title="Hide Guided Missions for this session" style="padding:2px 6px;font-size:11px;">✕</button>
       </div>
       ${appMissions
         .map((m) => {
@@ -1560,7 +1562,7 @@ function render() {
       </div>
     </header>
 
-    <div class="office-layout${state.showMissions ? "" : " missions-collapsed"}">
+    <div class="office-layout${showMissions ? "" : " missions-collapsed"}">
       <main class="office-main${isFlush ? " is-flush" : ""}">
         ${state.activeApp === "writer" ? renderWriterWorkspace() : state.activeApp === "sheets" ? renderSheetsWorkspace() : state.activeApp === "slides" ? renderSlidesWorkspace() : renderBaseWorkspace()}
       </main>
@@ -1575,7 +1577,8 @@ function bindEvents() {
   appEl.querySelectorAll("[data-switch-app]").forEach((b) => b.addEventListener("click", () => { state.activeApp = b.dataset.switchApp; selectedSlideItemId = null; writerInTable = false; lastWriterCell = null; ribbonTab = state.activeApp === "base" ? "views" : "home"; persist(true); }));
   appEl.querySelectorAll("[data-ribbon-tab]").forEach((b) => b.addEventListener("click", () => { ribbonTab = b.dataset.ribbonTab; render(); }));
   appEl.querySelector("#activeDocTitle")?.addEventListener("input", (e) => { setActiveDocTitle(e.target.value); persist(false); });
-  appEl.querySelector("#btnToggleMissions")?.addEventListener("click", () => { state.showMissions = !state.showMissions; persist(true); });
+  appEl.querySelector("#btnToggleMissions")?.addEventListener("click", () => { showMissions = !showMissions; render(); });
+  appEl.querySelector("#btnDismissMissions")?.addEventListener("click", () => { showMissions = false; render(); });
   appEl.querySelector("#btnAboutOffice")?.addEventListener("click", openAboutOfficeModal);
   appEl.querySelector("#btnResetDemo")?.addEventListener("click", () => {
     const keepMissions = state.completedMissionIds, keepFlags = state.flags;
