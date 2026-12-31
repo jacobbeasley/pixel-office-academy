@@ -1,4 +1,5 @@
 import { evaluateMissions } from "./missions.js";
+import { createStarterDatabase } from "./sql-engine.js";
 
 export const STORAGE_KEY = "poa_office_state_v1";
 
@@ -30,6 +31,9 @@ export function defaultOfficeState() {
       }
     ],
     flags: {},
+    dbTitle: "Family_Quest_DB",
+    db: createStarterDatabase(),
+    dbSql: "SELECT heroes.name, quests.world, quests.stars FROM heroes INNER JOIN quests ON heroes.id = quests.hero_id ORDER BY quests.stars DESC;",
     completedMissionIds: [],
     profiles: [{ id: "office_learner", name: "Office Explorer", totalStars: 0 }]
   };

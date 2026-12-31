@@ -82,6 +82,33 @@ export const MISSIONS = [
     id: "p5", app: "slides", title: "5. Export .pptx", stars: 3,
     desc: "Click '💾 Save .pptx' to export a standard .pptx presentation file!",
     check: (st) => Boolean(st.flags?.exportedPptx)
+  },
+
+  // Base — Relational Database (5)
+  {
+    id: "d1", app: "base", title: "1. Add a Record", stars: 2,
+    desc: "Use the '📝 Form' tab to add a brand-new row into any database table!",
+    check: (st) => Boolean(st.flags?.addedDbRow)
+  },
+  {
+    id: "d2", app: "base", title: "2. Filter with WHERE", stars: 2,
+    desc: "Run a SELECT ... WHERE ... query in SQL Studio!",
+    check: (st) => Boolean(st.flags?.ranWhereSql)
+  },
+  {
+    id: "d3", app: "base", title: "3. Relational JOIN", stars: 2,
+    desc: "Run an INNER JOIN query connecting the heroes and quests tables!",
+    check: (st) => Boolean(st.flags?.ranJoinSql)
+  },
+  {
+    id: "d4", app: "base", title: "4. GROUP BY Summary", stars: 2,
+    desc: "Run a GROUP BY query with SUM or COUNT to summarize stars!",
+    check: (st) => Boolean(st.flags?.ranGroupSql)
+  },
+  {
+    id: "d5", app: "base", title: "5. Export .sql", stars: 3,
+    desc: "Click '💾 Save .sql' to export a portable SQL database script!",
+    check: (st) => Boolean(st.flags?.exportedSql)
   }
 ];
 

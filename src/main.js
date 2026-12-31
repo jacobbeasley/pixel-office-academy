@@ -4,6 +4,7 @@ import { evaluateCell } from "./formula-engine.js";
 import { exportDocx, importDocx } from "./ooxml/docx.js";
 import { exportXlsx, importXlsx } from "./ooxml/xlsx.js";
 import { exportPptx, importPptx } from "./ooxml/pptx.js";
+import { runSql, exportSqlScript, importSqlScript, createStarterDatabase } from "./sql-engine.js";
 import { initPwa } from "./pwa.js";
 
 initPwa();
@@ -14,6 +15,11 @@ let state = loadOfficeState();
 let activeCell = "B5";
 let activeSlideIdx = 0;
 let selectedSlideItemId = null;
+let baseSubView = "tables"; // tables | sql | form | report
+let activeTableName = "heroes";
+let lastSqlResult = null;
+let pyodideInstance = null;
+let pyodideStatus = "offline"; // offline | loading | ready
 
 const COLS = ["A", "B", "C", "D", "E", "F", "G", "H"];
 const ROWS = 14;
@@ -265,6 +271,111 @@ function renderSlidesWorkspace() {
   `;
 }
 
+function renderBaseWorkspace() {
+  if (!state.db || !state.db.tables) state.db = createStarterDatabase();
+  const tableNames = Object.keys(state.db.tables);
+  if (!state.db.tables[activeTableName]) activeTableName = tableNames[0] || "heroes";
+  const tbl = state.db.tables[activeTableName];
+
+  let bodyHtml = "";
+  if (baseSubView === "tables") {
+    bodyHtml = `
+      <div class="pixel-panel" style="padding:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <div class="hud-group">
+            ${tableNames.map((t) => `<button type="button" class="btn btn-sm${t === activeTableName ? " btn-primary" : ""}" data-db-table="${esc(t)}">📋 ${esc(t)} (${state.db.tables[t].rows.length})</button>`).join("")}
+          </div>
+          <button type="button" class="btn btn-gold btn-sm" id="btnNewTable">+ New Table</button>
+        </div>
+        <div class="sheet-wrap">
+          <table class="sheet-table">
+            <thead>
+              <tr>${tbl.columns.map((c) => `<th>${esc(c.name)} <span style="font-size:10px;opacity:0.7;">(${c.type})</span></th>`).join("")}<th class="no-print" style="width:48px;">Del</th></tr>
+            </thead>
+            <tbody>
+              ${tbl.rows.map((r, idx) => `<tr>${tbl.columns.map((c) => `<td style="padding:5px 8px;">${esc(r[c.name] ?? "")}</td>`).join("")}<td class="no-print" style="text-align:center;"><button type="button" class="btn btn-danger btn-sm" data-del-row="${idx}" style="padding:2px 6px;">✕</button></td></tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else if (baseSubView === "sql") {
+    bodyHtml = `
+      <div class="pixel-panel" style="padding:12px;">
+        <div class="hud-group no-print" style="margin-bottom:8px;flex-wrap:wrap;">
+          <span style="font-family:var(--font-mono);font-size:12px;font-weight:900;">Starter Queries:</span>
+          <button type="button" class="btn btn-sm" data-sql-preset="SELECT name, specialty, level FROM heroes WHERE level >= 6 ORDER BY level DESC;">Filter (WHERE)</button>
+          <button type="button" class="btn btn-sm" data-sql-preset="SELECT heroes.name, quests.world, quests.stars FROM heroes INNER JOIN quests ON heroes.id = quests.hero_id ORDER BY quests.stars DESC;">Join Tables</button>
+          <button type="button" class="btn btn-sm" data-sql-preset="SELECT hero_id, COUNT(*) AS runs, SUM(stars) AS total_stars FROM quests GROUP BY hero_id ORDER BY total_stars DESC;">Summary (GROUP BY)</button>
+        </div>
+        <textarea id="sqlInput" class="pixel-input" rows="4" style="width:100%;font-family:var(--font-mono);font-size:13px;box-sizing:border-box;margin-bottom:8px;">${esc(state.dbSql || "")}</textarea>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btnRunSql">▶ Run SQL Query</button>
+          <span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-muted);">${esc(lastSqlResult?.message || "Ready to query!")}</span>
+        </div>
+        ${
+          lastSqlResult && lastSqlResult.columns.length > 0
+            ? `<div class="sheet-wrap"><table class="sheet-table"><thead><tr>${lastSqlResult.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${lastSqlResult.rows.map((r) => `<tr>${lastSqlResult.columns.map((c) => `<td style="padding:5px 8px;">${esc(r[c] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+            : ""
+        }
+      </div>
+    `;
+  } else if (baseSubView === "form") {
+    bodyHtml = `
+      <div class="pixel-panel" style="padding:14px;max-width:480px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 style="font-family:var(--font-mono);margin:0;">📝 Data Entry Form: ${esc(activeTableName)}</h3>
+          <select id="selFormTable" class="pixel-input" style="padding:4px 8px;font-size:12px;">
+            ${tableNames.map((t) => `<option value="${esc(t)}"${t === activeTableName ? " selected" : ""}>${esc(t)}</option>`).join("")}
+          </select>
+        </div>
+        <form id="dbEntryForm" style="display:flex;flex-direction:column;gap:8px;">
+          ${tbl.columns.map((c) => `
+            <label style="font-family:var(--font-mono);font-size:12px;font-weight:900;display:flex;flex-direction:column;gap:3px;">
+              ${esc(c.name)} (${c.type}):
+              <input class="pixel-input" name="${esc(c.name)}" type="${c.type === "INTEGER" || c.type === "REAL" ? "number" : "text"}" required style="padding:6px 8px;" />
+            </label>
+          `).join("")}
+          <button type="submit" class="btn btn-primary" style="margin-top:6px;justify-content:center;">➕ Save Record to "${esc(activeTableName)}"</button>
+        </form>
+      </div>
+    `;
+  } else {
+    // Printable Report View
+    const summary = runSql(state.db, "SELECT heroes.name, quests.world, quests.stars FROM heroes INNER JOIN quests ON heroes.id = quests.hero_id ORDER BY quests.stars DESC;");
+    const totalStars = summary.rows.reduce((s, r) => s + Number(r["quests.stars"] || r.stars || 0), 0);
+    bodyHtml = `
+      <div class="writer-page">
+        <h1>🗄️ Database Summary Report: ${esc(state.dbTitle)}</h1>
+        <p><strong>Tables:</strong> ${tableNames.join(", ")} · <strong>Joined Quest Records:</strong> ${summary.rows.length} · <strong>Total Stars Logged:</strong> ★ ${totalStars}</p>
+        <table>
+          <thead><tr>${summary.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+          <tbody>${summary.rows.map((r) => `<tr>${summary.columns.map((c) => `<td>${esc(r[c] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  return `
+    <div>
+      <div class="office-toolbar no-print">
+        <input id="dbFileName" class="pixel-input" type="text" value="${esc(state.dbTitle || "Family_Quest_DB")}" style="width:140px;padding:4px 8px;font-size:12.5px;" />
+        <span class="office-divider"></span>
+        <button type="button" class="btn btn-sm${baseSubView === "tables" ? " btn-primary" : ""}" data-base-view="tables">📋 Tables</button>
+        <button type="button" class="btn btn-sm${baseSubView === "sql" ? " btn-primary" : ""}" data-base-view="sql">⚡ SQL Studio</button>
+        <button type="button" class="btn btn-sm${baseSubView === "form" ? " btn-primary" : ""}" data-base-view="form">📝 Form</button>
+        <button type="button" class="btn btn-sm${baseSubView === "report" ? " btn-primary" : ""}" data-base-view="report">📊 Report</button>
+        <span class="office-divider"></span>
+        <button type="button" class="btn btn-sm" id="btnPyodideSqlite" title="Optional: Load Python sqlite3 WASM engine">${pyodideStatus === "ready" ? "🐍 SQLite Ready" : pyodideStatus === "loading" ? "🐍 Loading..." : "🐍 Pyodide SQLite"}</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnExportSql">💾 Save .sql</button>
+        <label class="btn btn-sm" style="cursor:pointer;">📂 Open .sql<input type="file" id="inpOpenSql" accept=".sql,.txt" hidden /></label>
+        <button type="button" class="btn btn-gold btn-sm" id="btnPrintBase">🖨️ Print</button>
+      </div>
+      ${bodyHtml}
+    </div>
+  `;
+}
+
 function openPresentOverlay() {
   state.flags.launchedPresent = true;
   persist(false);
@@ -316,6 +427,7 @@ function render() {
         <button type="button" class="btn btn-sm${state.activeApp === "writer" ? " btn-primary" : ""}" data-switch-app="writer">📝 Writer (.docx)</button>
         <button type="button" class="btn btn-sm${state.activeApp === "sheets" ? " btn-primary" : ""}" data-switch-app="sheets">📊 Sheets (.xlsx)</button>
         <button type="button" class="btn btn-sm${state.activeApp === "slides" ? " btn-primary" : ""}" data-switch-app="slides">🎨 Slides (.pptx)</button>
+        <button type="button" class="btn btn-sm${state.activeApp === "base" ? " btn-primary" : ""}" data-switch-app="base">🗄️ Base (.sql)</button>
       </div>
       <div class="hud-group">
         <button type="button" class="btn btn-sm" id="btnToggleMissions">🎓 Missions (${doneCount}/${MISSIONS.length})</button>
@@ -326,7 +438,7 @@ function render() {
 
     <div class="office-layout${state.showMissions ? "" : " missions-collapsed"}">
       <main>
-        ${state.activeApp === "writer" ? renderWriterWorkspace() : state.activeApp === "sheets" ? renderSheetsWorkspace() : renderSlidesWorkspace()}
+        ${state.activeApp === "writer" ? renderWriterWorkspace() : state.activeApp === "sheets" ? renderSheetsWorkspace() : state.activeApp === "slides" ? renderSlidesWorkspace() : renderBaseWorkspace()}
       </main>
       ${renderMissionsPanel()}
     </div>
@@ -579,6 +691,100 @@ function bindEvents() {
         const item = state.slides[activeSlideIdx].items.find((x) => x.id === ta.dataset.itemText);
         if (item) { item.text = ta.value; persist(false); }
       });
+    });
+  }
+
+  // PIXEL BASE (SQL Database Studio)
+  if (state.activeApp === "base") {
+    appEl.querySelector("#dbFileName")?.addEventListener("input", (e) => { state.dbTitle = e.target.value; persist(false); });
+    appEl.querySelectorAll("[data-base-view]").forEach((b) => b.addEventListener("click", () => { baseSubView = b.dataset.baseView; render(); }));
+    appEl.querySelectorAll("[data-db-table]").forEach((b) => b.addEventListener("click", () => { activeTableName = b.dataset.dbTable; render(); }));
+    appEl.querySelectorAll("[data-del-row]").forEach((b) => b.addEventListener("click", () => {
+      state.db.tables[activeTableName].rows.splice(Number(b.dataset.delRow), 1);
+      persist(true);
+    }));
+    appEl.querySelector("#btnNewTable")?.addEventListener("click", () => {
+      const name = `notes_${Object.keys(state.db.tables).length + 1}`;
+      runSql(state.db, `CREATE TABLE ${name} (id INTEGER, title TEXT, rating INTEGER); INSERT INTO ${name} (id, title, rating) VALUES (1, 'First Note', 5);`);
+      activeTableName = name;
+      persist(true);
+      showToast(`📋 Created table "${name}"!`);
+    });
+    appEl.querySelectorAll("[data-sql-preset]").forEach((b) => b.addEventListener("click", () => {
+      state.dbSql = b.dataset.sqlPreset;
+      render();
+    }));
+    appEl.querySelector("#sqlInput")?.addEventListener("input", (e) => { state.dbSql = e.target.value; });
+    appEl.querySelector("#btnRunSql")?.addEventListener("click", async () => {
+      const sql = appEl.querySelector("#sqlInput")?.value || state.dbSql || "";
+      state.dbSql = sql;
+      try {
+        lastSqlResult = runSql(state.db, sql);
+        if (/\bWHERE\b/i.test(sql)) state.flags.ranWhereSql = true;
+        if (/\bJOIN\b/i.test(sql)) state.flags.ranJoinSql = true;
+        if (/\bGROUP\s+BY\b/i.test(sql)) state.flags.ranGroupSql = true;
+        persist(true);
+      } catch (err) {
+        lastSqlResult = { columns: [], rows: [], message: `⚠️ SQL Error: ${err.message}` };
+        render();
+      }
+    });
+    appEl.querySelector("#selFormTable")?.addEventListener("change", (e) => { activeTableName = e.target.value; render(); });
+    appEl.querySelector("#dbEntryForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const tbl = state.db.tables[activeTableName];
+      const row = {};
+      for (const c of tbl.columns) {
+        const v = fd.get(c.name);
+        row[c.name] = c.type === "INTEGER" || c.type === "REAL" ? Number(v) : String(v ?? "");
+      }
+      tbl.rows.push(row);
+      state.flags.addedDbRow = true;
+      baseSubView = "tables";
+      persist(true);
+      showToast(`➕ Added record to "${activeTableName}"!`);
+    });
+    appEl.querySelector("#btnPyodideSqlite")?.addEventListener("click", async () => {
+      if (pyodideStatus !== "offline") return;
+      pyodideStatus = "loading";
+      render();
+      try {
+        const mod = await import("https://cdn.jsdelivr.net/pyodide/v0.27.5/full/pyodide.mjs");
+        pyodideInstance = await mod.loadPyodide();
+        await pyodideInstance.runPythonAsync("import sqlite3\nconn = sqlite3.connect(':memory:')");
+        pyodideStatus = "ready";
+        showToast("🐍 Pyodide SQLite3 engine loaded!");
+      } catch {
+        pyodideStatus = "offline";
+        showToast("⚡ Using built-in offline SQL engine!");
+      }
+      render();
+    });
+    appEl.querySelector("#btnExportSql")?.addEventListener("click", () => {
+      const dump = exportSqlScript(state.db);
+      downloadBlob(new TextEncoder().encode(dump), `${(state.dbTitle || "database").replace(/[^a-z0-9_-]/gi, "_")}.sql`, "application/sql");
+      state.flags.exportedSql = true;
+      persist(true);
+      showToast("💾 Exported .sql database script!");
+    });
+    appEl.querySelector("#inpOpenSql")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        state.db = importSqlScript(await file.text());
+        state.dbTitle = file.name.replace(/\.sql$/i, "");
+        activeTableName = Object.keys(state.db.tables)[0] || "heroes";
+        persist(true);
+        showToast(`📂 Loaded ${file.name}!`);
+      } catch (err) {
+        showToast(`⚠️ SQL import error: ${err.message}`);
+      }
+    });
+    appEl.querySelector("#btnPrintBase")?.addEventListener("click", () => {
+      baseSubView = "report";
+      render();
+      setTimeout(() => window.print(), 80);
     });
   }
 }
