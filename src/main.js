@@ -4,7 +4,7 @@ import { evaluateCell, computePivotTable } from "./formula-engine.js";
 import { exportDocx, importDocx } from "./ooxml/docx.js";
 import { exportXlsx, importXlsxWorkbook } from "./ooxml/xlsx.js";
 import { exportPptx, importPptx } from "./ooxml/pptx.js";
-import { runSql, exportSqlScript, importSqlScript, createStarterDatabase } from "./sql-engine.js";
+import { runSql, exportSqlScript, importSqlScript, exportTableCsv, createStarterDatabase } from "./sql-engine.js";
 import { initPwa } from "./pwa.js";
 
 initPwa();
@@ -17,8 +17,12 @@ let activeSlideIdx = 0;
 let selectedSlideItemId = null;
 let showPivot = false;
 let pivotGroupCol = "A", pivotValCol = "B", pivotAgg = "SUM";
-let baseSubView = "tables"; // tables | sql | form | report
+let baseSubView = "tables"; // tables | design | sql | form | report
 let activeTableName = "heroes";
+let dbSearch = "";
+let dbSortCol = "";
+let dbSortAsc = true;
+let formRecordIdx = -1; // -1 = New Record mode, 0..n-1 = Editing existing record
 let reportSource = "join"; // join | table:<name>
 let lastSqlResult = null;
 let pyodideInstance = null;
@@ -294,6 +298,96 @@ function renderSlidesWorkspace() {
   `;
 }
 
+function openNewTableModal() {
+  let draftCols = [
+    { name: "id", type: "INTEGER", pk: true, notNull: true, fk: "" },
+    { name: "title", type: "TEXT", pk: false, notNull: true, fk: "" },
+    { name: "notes", type: "TEXT", pk: false, notNull: false, fk: "" }
+  ];
+  let draftName = `table_${Object.keys(state.db.tables).length + 1}`;
+  const fkChoices = Object.entries(state.db.tables).flatMap(([t, tb]) =>
+    tb.columns.filter((c) => c.pk || c.name === "id").map((c) => `${t}.${c.name}`)
+  );
+
+  function drawModal() {
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" id="newTblBackdrop">
+        <div class="modal-card" style="max-width:560px;">
+          <div class="section-head">
+            <h2>🛠️ Create New Table Schema</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseNewTbl">✕ Close</button>
+          </div>
+          <label style="font-family:var(--font-mono);font-size:12px;font-weight:900;display:block;margin-bottom:8px;">
+            Table Name (letters, numbers, underscore):
+            <input id="inpNewTblName" class="pixel-input" type="text" value="${esc(draftName)}" style="width:100%;margin-top:4px;padding:6px 8px;box-sizing:border-box;" />
+          </label>
+          <div style="font-family:var(--font-mono);font-size:12px;font-weight:900;margin:8px 0 6px;">Columns & Data Types:</div>
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow-y:auto;margin-bottom:10px;">
+            ${draftCols.map((c, idx) => `
+              <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;background:#f8fafc;border:2px solid #cbd5e1;border-radius:8px;padding:5px;">
+                <input data-dc-name="${idx}" class="pixel-input" type="text" value="${esc(c.name)}" placeholder="col_name" style="width:105px;padding:3px 6px;font-size:12px;" />
+                <select data-dc-type="${idx}" class="pixel-input" style="padding:3px 5px;font-size:12px;">
+                  ${["INTEGER", "TEXT", "REAL", "DATE", "BOOLEAN"].map((tp) => `<option value="${tp}"${c.type === tp ? " selected" : ""}>${tp}</option>`).join("")}
+                </select>
+                <label style="font-size:11px;font-family:var(--font-mono);"><input type="checkbox" data-dc-pk="${idx}"${c.pk ? " checked" : ""} /> 🔑PK</label>
+                <label style="font-size:11px;font-family:var(--font-mono);"><input type="checkbox" data-dc-req="${idx}"${c.notNull ? " checked" : ""} /> Req</label>
+                <select data-dc-fk="${idx}" class="pixel-input" style="padding:3px 5px;font-size:11px;max-width:120px;" title="Foreign Key">
+                  <option value="">No FK</option>
+                  ${fkChoices.map((fc) => `<option value="${fc}"${c.fk === fc ? " selected" : ""}>🔗 ${fc}</option>`).join("")}
+                </select>
+                ${draftCols.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" data-dc-del="${idx}" style="padding:2px 6px;">✕</button>` : ""}
+              </div>
+            `).join("")}
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="btnAddDraftCol">+ Add Column</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnConfirmNewTbl">✓ Create Table</button>
+          </div>
+        </div>
+      </div>
+    `;
+    modalRoot.querySelector("#btnCloseNewTbl")?.addEventListener("click", () => { modalRoot.innerHTML = ""; });
+    modalRoot.querySelector("#newTblBackdrop")?.addEventListener("click", (e) => { if (e.target.id === "newTblBackdrop") modalRoot.innerHTML = ""; });
+    modalRoot.querySelector("#inpNewTblName")?.addEventListener("input", (e) => { draftName = e.target.value; });
+    modalRoot.querySelectorAll("[data-dc-name]").forEach((el) => el.addEventListener("input", () => { draftCols[Number(el.dataset.dcName)].name = el.value; }));
+    modalRoot.querySelectorAll("[data-dc-type]").forEach((el) => el.addEventListener("change", () => { draftCols[Number(el.dataset.dcType)].type = el.value; }));
+    modalRoot.querySelectorAll("[data-dc-pk]").forEach((el) => el.addEventListener("change", () => { draftCols[Number(el.dataset.dcPk)].pk = el.checked; }));
+    modalRoot.querySelectorAll("[data-dc-req]").forEach((el) => el.addEventListener("change", () => { draftCols[Number(el.dataset.dcReq)].notNull = el.checked; }));
+    modalRoot.querySelectorAll("[data-dc-fk]").forEach((el) => el.addEventListener("change", () => { draftCols[Number(el.dataset.dcFk)].fk = el.value; }));
+    modalRoot.querySelectorAll("[data-dc-del]").forEach((el) => el.addEventListener("click", () => { draftCols.splice(Number(el.dataset.dcDel), 1); drawModal(); }));
+    modalRoot.querySelector("#btnAddDraftCol")?.addEventListener("click", () => {
+      draftCols.push({ name: `col_${draftCols.length + 1}`, type: "TEXT", pk: false, notNull: false, fk: "" });
+      drawModal();
+    });
+    modalRoot.querySelector("#btnConfirmNewTbl")?.addEventListener("click", () => {
+      const cleanName = draftName.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/^(\d)/, "t_$1");
+      if (!cleanName) return showToast("⚠️ Enter a valid table name!");
+      if (state.db.tables[cleanName]) return showToast(`⚠️ Table "${cleanName}" already exists!`);
+      const cols = draftCols
+        .map((c) => {
+          const cn = c.name.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+          if (!cn) return null;
+          const out = { name: cn, type: c.type || "TEXT" };
+          if (c.pk) out.pk = true;
+          if (c.notNull) out.notNull = true;
+          if (c.fk && c.fk.includes(".")) {
+            const [ft, fc] = c.fk.split(".");
+            out.fk = { table: ft, column: fc };
+          }
+          return out;
+        })
+        .filter(Boolean);
+      if (cols.length === 0) return showToast("⚠️ Add at least one column!");
+      state.db.tables[cleanName] = { columns: cols, rows: [] };
+      activeTableName = cleanName;
+      modalRoot.innerHTML = "";
+      persist(true);
+      showToast(`🛠️ Created table "${cleanName}" (${cols.length} cols)!`);
+    });
+  }
+  drawModal();
+}
+
 function renderBaseWorkspace() {
   if (!state.db || !state.db.tables) state.db = createStarterDatabase();
   const tableNames = Object.keys(state.db.tables);
@@ -304,21 +398,117 @@ function renderBaseWorkspace() {
   if (!qbCols.includes(qbFilterCol)) qbFilterCol = qbCols[0];
   if (!qbCols.includes(qbOrderCol)) qbOrderCol = qbCols[0];
 
+  const tableBar = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+      <div class="hud-group" style="flex-wrap:wrap;">
+        ${tableNames.map((t) => `<button type="button" class="btn btn-sm${t === activeTableName ? " btn-primary" : ""}" data-db-table="${esc(t)}">📋 ${esc(t)} (${state.db.tables[t].rows.length})</button>`).join("")}
+      </div>
+      <div class="hud-group">
+        <button type="button" class="btn btn-gold btn-sm" id="btnNewTable">+ New Table</button>
+        <button type="button" class="btn btn-sm${baseSubView === "design" ? " btn-primary" : ""}" data-base-view="${baseSubView === "design" ? "tables" : "design"}">${baseSubView === "design" ? "📋 Datasheet" : "🛠️ Schema"}</button>
+      </div>
+    </div>
+  `;
+
   let bodyHtml = "";
   if (baseSubView === "tables") {
+    const indexedRows = tbl.rows.map((r, idx) => ({ r, idx }));
+    const q = dbSearch.trim().toLowerCase();
+    let shown = q
+      ? indexedRows.filter(({ r }) => tbl.columns.some((c) => String(r[c.name] ?? "").toLowerCase().includes(q)))
+      : indexedRows;
+    if (dbSortCol && tbl.columns.some((c) => c.name === dbSortCol)) {
+      const dir = dbSortAsc ? 1 : -1;
+      shown = [...shown].sort((a, b) => {
+        const av = a.r[dbSortCol], bv = b.r[dbSortCol];
+        const an = Number(av), bn = Number(bv);
+        if (av !== "" && bv !== "" && Number.isFinite(an) && Number.isFinite(bn)) return (an - bn) * dir;
+        return String(av ?? "").localeCompare(String(bv ?? "")) * dir;
+      });
+    }
     bodyHtml = `
       <div class="pixel-panel" style="padding:12px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <div class="hud-group">
-            ${tableNames.map((t) => `<button type="button" class="btn btn-sm${t === activeTableName ? " btn-primary" : ""}" data-db-table="${esc(t)}">📋 ${esc(t)} (${state.db.tables[t].rows.length})</button>`).join("")}
-          </div>
-          <button type="button" class="btn btn-gold btn-sm" id="btnNewTable">+ New Table</button>
+        ${tableBar}
+        <div class="no-print" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+          <input id="dbSearchInput" class="pixel-input" type="text" value="${esc(dbSearch)}" placeholder="🔎 Search ${esc(activeTableName)}..." style="flex:1;min-width:140px;padding:4px 8px;font-size:12px;" />
+          <button type="button" class="btn btn-primary btn-sm" id="btnQuickAddRow">+ Add Row</button>
+          <button type="button" class="btn btn-sm" id="btnExportCsv">📄 Export CSV</button>
         </div>
         <div class="sheet-wrap">
           <table class="sheet-table">
-            <thead><tr>${tbl.columns.map((c) => `<th>${esc(c.name)} <span style="font-size:10px;opacity:0.7;">(${c.type})</span></th>`).join("")}<th class="no-print" style="width:48px;">Del</th></tr></thead>
-            <tbody>${tbl.rows.map((r, idx) => `<tr>${tbl.columns.map((c) => `<td style="padding:5px 8px;">${esc(r[c.name] ?? "")}</td>`).join("")}<td class="no-print" style="text-align:center;"><button type="button" class="btn btn-danger btn-sm" data-del-row="${idx}" style="padding:2px 6px;">✕</button></td></tr>`).join("")}</tbody>
+            <thead>
+              <tr>
+                ${tbl.columns.map((c) => `<th data-db-sort="${esc(c.name)}" style="cursor:pointer;" title="Click to sort">${c.pk ? "🔑 " : ""}${c.fk ? "🔗 " : ""}${esc(c.name)} <span style="font-size:10px;opacity:0.7;">(${c.type})${dbSortCol === c.name ? (dbSortAsc ? " ▲" : " ▼") : ""}</span></th>`).join("")}
+                <th class="no-print" style="width:44px;">Del</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${shown.length === 0 ? `<tr><td colspan="${tbl.columns.length + 1}" style="padding:12px;text-align:center;color:var(--ink-muted);">No matching records. Click "+ Add Row" to insert one!</td></tr>` : shown.map(({ r, idx }) => `
+                <tr>
+                  ${tbl.columns.map((c) => `<td><input class="sheet-cell-input" data-db-edit-row="${idx}" data-db-edit-col="${esc(c.name)}" value="${esc(r[c.name] ?? "")}" /></td>`).join("")}
+                  <td class="no-print" style="text-align:center;"><button type="button" class="btn btn-danger btn-sm" data-del-row="${idx}" style="padding:2px 6px;">✕</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
           </table>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--ink-muted);margin-top:6px;">
+          💡 Tip: Click any cell to edit inline, click any column header to sort, or click 🛠️ Schema to customize columns &amp; keys!
+        </div>
+      </div>
+    `;
+  } else if (baseSubView === "design") {
+    const fkChoices = Object.entries(state.db.tables)
+      .filter(([t]) => t !== activeTableName)
+      .flatMap(([t, tb]) => tb.columns.filter((c) => c.pk || c.name === "id").map((c) => `${t}.${c.name}`));
+    const rels = [];
+    for (const [tName, tObj] of Object.entries(state.db.tables)) {
+      for (const c of tObj.columns) {
+        if (c.fk?.table && c.fk?.column) rels.push(`${tName}.${c.name} ──▶ ${c.fk.table}.${c.fk.column}`);
+      }
+    }
+    bodyHtml = `
+      <div class="pixel-panel" style="padding:12px;">
+        ${tableBar}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <strong style="font-family:var(--font-mono);font-size:13px;">🛠️ Table Schema Designer: ${esc(activeTableName)}</strong>
+          <div class="hud-group">
+            <button type="button" class="btn btn-primary btn-sm" id="btnSchemaAddCol">+ Add Column</button>
+            ${tableNames.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" id="btnDropActiveTable">🗑 Delete Table</button>` : ""}
+          </div>
+        </div>
+        <div class="sheet-wrap">
+          <table class="sheet-table">
+            <thead><tr><th>Column Name</th><th>Data Type</th><th>🔑 PK</th><th>Required</th><th>🔗 Foreign Key</th><th>Drop</th></tr></thead>
+            <tbody>
+              ${tbl.columns.map((c, idx) => {
+                const curFk = c.fk ? `${c.fk.table}.${c.fk.column}` : "";
+                return `
+                  <tr>
+                    <td style="padding:4px;"><input class="pixel-input" data-sch-name="${idx}" value="${esc(c.name)}" style="width:110px;padding:3px 6px;font-size:12px;" /></td>
+                    <td style="padding:4px;">
+                      <select class="pixel-input" data-sch-type="${idx}" style="padding:3px 5px;font-size:12px;">
+                        ${["INTEGER", "TEXT", "REAL", "DATE", "BOOLEAN"].map((tp) => `<option value="${tp}"${c.type === tp ? " selected" : ""}>${tp}</option>`).join("")}
+                      </select>
+                    </td>
+                    <td style="text-align:center;"><input type="checkbox" data-sch-pk="${idx}"${c.pk ? " checked" : ""} /></td>
+                    <td style="text-align:center;"><input type="checkbox" data-sch-req="${idx}"${c.notNull ? " checked" : ""} /></td>
+                    <td style="padding:4px;">
+                      <select class="pixel-input" data-sch-fk="${idx}" style="padding:3px 5px;font-size:11.5px;">
+                        <option value="">None</option>
+                        ${fkChoices.map((fc) => `<option value="${fc}"${curFk === fc ? " selected" : ""}>${fc}</option>`).join("")}
+                      </select>
+                    </td>
+                    <td style="text-align:center;">${tbl.columns.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" data-sch-drop="${idx}" style="padding:2px 6px;">✕</button>` : "—"}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div class="pixel-panel-soft" style="padding:10px;margin-top:10px;">
+          <div style="font-family:var(--font-mono);font-size:12px;font-weight:900;margin-bottom:4px;">🔗 Active Table Relationships (${rels.length})</div>
+          ${rels.length === 0 ? `<div style="font-size:12px;color:var(--ink-muted);">No foreign-key links yet. Pick a Foreign Key above to link two tables!</div>` : rels.map((rl) => `<div style="font-family:var(--font-mono);font-size:12.5px;font-weight:800;color:#1e40af;">• ${esc(rl)}</div>`).join("")}
         </div>
       </div>
     `;
@@ -351,15 +541,41 @@ function renderBaseWorkspace() {
       </div>
     `;
   } else if (baseSubView === "form") {
+    if (formRecordIdx >= tbl.rows.length) formRecordIdx = tbl.rows.length - 1;
+    const isNew = formRecordIdx < 0;
+    const curRec = isNew ? {} : tbl.rows[formRecordIdx];
     bodyHtml = `
-      <div class="pixel-panel" style="padding:14px;max-width:480px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <h3 style="font-family:var(--font-mono);margin:0;">📝 Data Entry Form: ${esc(activeTableName)}</h3>
+      <div class="pixel-panel" style="padding:14px;max-width:520px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 style="font-family:var(--font-mono);margin:0;">📝 Form: ${esc(activeTableName)}</h3>
           <select id="selFormTable" class="pixel-input" style="padding:4px 8px;font-size:12px;">${tableNames.map((t) => `<option value="${esc(t)}"${t === activeTableName ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>
         </div>
+        <div class="pixel-panel-soft" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;margin-bottom:10px;">
+          <div class="hud-group">
+            <button type="button" class="btn btn-sm" id="btnFormPrev" ${tbl.rows.length === 0 ? "disabled" : ""}>◀</button>
+            <span style="font-family:var(--font-mono);font-size:12px;font-weight:900;">${isNew ? "New Record" : `Record ${formRecordIdx + 1} / ${tbl.rows.length}`}</span>
+            <button type="button" class="btn btn-sm" id="btnFormNext" ${tbl.rows.length === 0 ? "disabled" : ""}>▶</button>
+          </div>
+          <div class="hud-group">
+            <button type="button" class="btn btn-gold btn-sm" id="btnFormNew">+ New</button>
+            ${!isNew ? `<button type="button" class="btn btn-danger btn-sm" id="btnFormDel">🗑</button>` : ""}
+          </div>
+        </div>
         <form id="dbEntryForm" style="display:flex;flex-direction:column;gap:8px;">
-          ${tbl.columns.map((c) => `<label style="font-family:var(--font-mono);font-size:12px;font-weight:900;display:flex;flex-direction:column;gap:3px;">${esc(c.name)} (${c.type}):<input class="pixel-input" name="${esc(c.name)}" type="${c.type === "INTEGER" || c.type === "REAL" ? "number" : "text"}" required style="padding:6px 8px;" /></label>`).join("")}
-          <button type="submit" class="btn btn-primary" style="margin-top:6px;justify-content:center;">➕ Save Record to "${esc(activeTableName)}"</button>
+          ${tbl.columns.map((c) => {
+            const val = curRec[c.name] ?? "";
+            const fkTbl = c.fk && state.db.tables[c.fk.table];
+            if (fkTbl) {
+              const labelCol = fkTbl.columns.find((x) => x.type === "TEXT")?.name || c.fk.column;
+              return `<label style="font-family:var(--font-mono);font-size:12px;font-weight:900;display:flex;flex-direction:column;gap:3px;">🔗 ${esc(c.name)} (${esc(c.fk.table)}.${esc(c.fk.column)}):
+                <select class="pixel-input" name="${esc(c.name)}" ${c.notNull ? "required" : ""} style="padding:6px 8px;">
+                  ${fkTbl.rows.map((fr) => `<option value="${esc(fr[c.fk.column])}"${String(fr[c.fk.column]) === String(val) ? " selected" : ""}>${esc(fr[c.fk.column])} — ${esc(fr[labelCol] ?? "")}</option>`).join("")}
+                </select></label>`;
+            }
+            const inpType = c.type === "INTEGER" || c.type === "REAL" ? "number" : c.type === "DATE" ? "date" : "text";
+            return `<label style="font-family:var(--font-mono);font-size:12px;font-weight:900;display:flex;flex-direction:column;gap:3px;">${c.pk ? "🔑 " : ""}${esc(c.name)} (${c.type}):<input class="pixel-input" name="${esc(c.name)}" type="${inpType}" step="${c.type === "REAL" ? "any" : "1"}" value="${esc(val)}" ${c.notNull || c.pk ? "required" : ""} style="padding:6px 8px;" /></label>`;
+          }).join("")}
+          <button type="submit" class="btn btn-primary" style="margin-top:6px;justify-content:center;">${isNew ? `➕ Add Record to "${esc(activeTableName)}"` : `💾 Update Record #${formRecordIdx + 1}`}</button>
         </form>
       </div>
     `;
@@ -513,7 +729,8 @@ function renderDockedRibbon() {
   }
   return `
     <input id="dbFileName" class="rbn-input" type="text" value="${esc(state.dbTitle || "Family_Quest_DB")}" style="width:124px;" title="Database Name" />
-    <button type="button" class="rbn-btn${baseSubView === "tables" ? " is-primary" : ""}" data-base-view="tables" title="Tables">${ico("table")}<span class="rbn-lbl">Tables</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "tables" ? " is-primary" : ""}" data-base-view="tables" title="Tables Datasheet">${ico("table")}<span class="rbn-lbl">Tables</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "design" ? " is-primary" : ""}" data-base-view="design" title="Schema Designer">🛠️<span class="rbn-lbl">Schema</span></button>
     <button type="button" class="rbn-btn${baseSubView === "sql" ? " is-primary" : ""}" data-base-view="sql" title="SQL Studio">${ico("sql")}<span class="rbn-lbl">SQL</span></button>
     <button type="button" class="rbn-btn${baseSubView === "form" ? " is-primary" : ""}" data-base-view="form" title="Data Entry Form">${ico("writer")}<span class="rbn-lbl">Form</span></button>
     <button type="button" class="rbn-btn${baseSubView === "report" ? " is-primary" : ""}" data-base-view="report" title="Printable Report">${ico("chart")}<span class="rbn-lbl">Report</span></button>
@@ -766,15 +983,105 @@ function bindEvents() {
 
   // BASE
   if (state.activeApp === "base") {
+    const tbl = state.db.tables[activeTableName];
     appEl.querySelector("#dbFileName")?.addEventListener("input", (e) => { state.dbTitle = e.target.value; persist(false); });
     appEl.querySelectorAll("[data-base-view]").forEach((b) => b.addEventListener("click", () => { baseSubView = b.dataset.baseView; render(); }));
-    appEl.querySelectorAll("[data-db-table]").forEach((b) => b.addEventListener("click", () => { activeTableName = b.dataset.dbTable; render(); }));
+    appEl.querySelectorAll("[data-db-table]").forEach((b) => b.addEventListener("click", () => { activeTableName = b.dataset.dbTable; dbSortCol = ""; dbSearch = ""; formRecordIdx = -1; render(); }));
     appEl.querySelectorAll("[data-del-row]").forEach((b) => b.addEventListener("click", () => { state.db.tables[activeTableName].rows.splice(Number(b.dataset.delRow), 1); persist(true); }));
-    appEl.querySelector("#btnNewTable")?.addEventListener("click", () => {
-      const name = `notes_${Object.keys(state.db.tables).length + 1}`;
-      runSql(state.db, `CREATE TABLE ${name} (id INTEGER, title TEXT, rating INTEGER); INSERT INTO ${name} (id, title, rating) VALUES (1, 'First Note', 5);`);
-      activeTableName = name; persist(true); showToast(`📋 Created table "${name}"!`);
+    appEl.querySelector("#btnNewTable")?.addEventListener("click", openNewTableModal);
+
+    // Inline Datasheet Search, Sort, Edit, Quick Add Row, Export CSV
+    appEl.querySelector("#dbSearchInput")?.addEventListener("input", (e) => { dbSearch = e.target.value; render(); });
+    appEl.querySelectorAll("[data-db-sort]").forEach((th) => th.addEventListener("click", () => {
+      const col = th.dataset.dbSort;
+      if (dbSortCol === col) dbSortAsc = !dbSortAsc;
+      else { dbSortCol = col; dbSortAsc = true; }
+      render();
+    }));
+    appEl.querySelectorAll("[data-db-edit-row]").forEach((inp) => inp.addEventListener("change", () => {
+      const rIdx = Number(inp.dataset.dbEditRow);
+      const colName = inp.dataset.dbEditCol;
+      const colDef = tbl.columns.find((c) => c.name === colName);
+      const raw = inp.value;
+      tbl.rows[rIdx][colName] = (colDef && (colDef.type === "INTEGER" || colDef.type === "REAL") && raw !== "" && Number.isFinite(Number(raw))) ? Number(raw) : raw;
+      persist(false);
+      showToast(`✓ Updated ${activeTableName}.${colName}`);
+    }));
+    appEl.querySelector("#btnQuickAddRow")?.addEventListener("click", () => {
+      const row = {};
+      for (const c of tbl.columns) {
+        if (c.pk && c.type === "INTEGER") {
+          const maxId = tbl.rows.reduce((m, r) => Math.max(m, Number(r[c.name]) || 0), 0);
+          row[c.name] = maxId + 1;
+        } else {
+          row[c.name] = c.type === "INTEGER" || c.type === "REAL" ? 0 : "";
+        }
+      }
+      tbl.rows.push(row);
+      state.flags.addedDbRow = true;
+      persist(true);
     });
+    appEl.querySelector("#btnExportCsv")?.addEventListener("click", () => {
+      downloadBlob(new TextEncoder().encode(exportTableCsv(tbl)), `${activeTableName}.csv`, "text/csv");
+      showToast(`📄 Exported ${activeTableName}.csv!`);
+    });
+
+    // Schema Designer bindings
+    appEl.querySelector("#btnSchemaAddCol")?.addEventListener("click", () => {
+      const cn = `field_${tbl.columns.length + 1}`;
+      tbl.columns.push({ name: cn, type: "TEXT" });
+      tbl.rows.forEach((r) => { r[cn] = ""; });
+      persist(true);
+    });
+    appEl.querySelector("#btnDropActiveTable")?.addEventListener("click", () => {
+      if (Object.keys(state.db.tables).length <= 1) return;
+      delete state.db.tables[activeTableName];
+      activeTableName = Object.keys(state.db.tables)[0];
+      baseSubView = "tables";
+      persist(true);
+      showToast("🗑 Table deleted!");
+    });
+    appEl.querySelectorAll("[data-sch-name]").forEach((inp) => inp.addEventListener("change", () => {
+      const i = Number(inp.dataset.schName);
+      const oldName = tbl.columns[i].name;
+      const newName = inp.value.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+      if (!newName || newName === oldName) { render(); return; }
+      tbl.columns[i].name = newName;
+      tbl.rows.forEach((r) => { r[newName] = r[oldName]; delete r[oldName]; });
+      persist(true);
+    }));
+    appEl.querySelectorAll("[data-sch-type]").forEach((sel) => sel.addEventListener("change", () => {
+      tbl.columns[Number(sel.dataset.schType)].type = sel.value;
+      persist(true);
+    }));
+    appEl.querySelectorAll("[data-sch-pk]").forEach((chk) => chk.addEventListener("change", () => {
+      tbl.columns[Number(chk.dataset.schPk)].pk = chk.checked;
+      persist(true);
+    }));
+    appEl.querySelectorAll("[data-sch-req]").forEach((chk) => chk.addEventListener("change", () => {
+      tbl.columns[Number(chk.dataset.schReq)].notNull = chk.checked;
+      persist(true);
+    }));
+    appEl.querySelectorAll("[data-sch-fk]").forEach((sel) => sel.addEventListener("change", () => {
+      const col = tbl.columns[Number(sel.dataset.schFk)];
+      if (sel.value && sel.value.includes(".")) {
+        const [ft, fc] = sel.value.split(".");
+        col.fk = { table: ft, column: fc };
+      } else {
+        delete col.fk;
+      }
+      persist(true);
+    }));
+    appEl.querySelectorAll("[data-sch-drop]").forEach((btn) => btn.addEventListener("click", () => {
+      const i = Number(btn.dataset.schDrop);
+      if (tbl.columns.length <= 1) return;
+      const colName = tbl.columns[i].name;
+      tbl.columns.splice(i, 1);
+      tbl.rows.forEach((r) => { delete r[colName]; });
+      persist(true);
+    }));
+
+    // Query Builder & SQL Studio
     appEl.querySelector("#qbTable")?.addEventListener("change", (e) => { qbTable = e.target.value; render(); });
     appEl.querySelector("#qbCol")?.addEventListener("change", (e) => { qbFilterCol = e.target.value; });
     appEl.querySelector("#qbOp")?.addEventListener("change", (e) => { qbFilterOp = e.target.value; });
@@ -810,15 +1117,47 @@ function bindEvents() {
         render();
       }
     });
-    appEl.querySelector("#selFormTable")?.addEventListener("change", (e) => { activeTableName = e.target.value; render(); });
+
+    // Form Navigator & Save/Update/Delete
+    appEl.querySelector("#selFormTable")?.addEventListener("change", (e) => { activeTableName = e.target.value; formRecordIdx = -1; render(); });
+    appEl.querySelector("#btnFormPrev")?.addEventListener("click", () => {
+      if (tbl.rows.length === 0) return;
+      formRecordIdx = formRecordIdx <= 0 ? tbl.rows.length - 1 : formRecordIdx - 1;
+      render();
+    });
+    appEl.querySelector("#btnFormNext")?.addEventListener("click", () => {
+      if (tbl.rows.length === 0) return;
+      formRecordIdx = formRecordIdx < 0 || formRecordIdx >= tbl.rows.length - 1 ? 0 : formRecordIdx + 1;
+      render();
+    });
+    appEl.querySelector("#btnFormNew")?.addEventListener("click", () => { formRecordIdx = -1; render(); });
+    appEl.querySelector("#btnFormDel")?.addEventListener("click", () => {
+      if (formRecordIdx >= 0 && formRecordIdx < tbl.rows.length) {
+        tbl.rows.splice(formRecordIdx, 1);
+        formRecordIdx = Math.min(formRecordIdx, tbl.rows.length - 1);
+        persist(true);
+        showToast("🗑 Record deleted!");
+      }
+    });
     appEl.querySelector("#dbEntryForm")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const tbl = state.db.tables[activeTableName];
       const row = {};
-      for (const c of tbl.columns) { const v = fd.get(c.name); row[c.name] = c.type === "INTEGER" || c.type === "REAL" ? Number(v) : String(v ?? ""); }
-      tbl.rows.push(row); state.flags.addedDbRow = true; baseSubView = "tables"; persist(true);
-      showToast(`➕ Added record to "${activeTableName}"!`);
+      for (const c of tbl.columns) {
+        const v = fd.get(c.name);
+        row[c.name] = (c.type === "INTEGER" || c.type === "REAL") && v !== "" ? Number(v) : String(v ?? "");
+      }
+      if (formRecordIdx >= 0 && formRecordIdx < tbl.rows.length) {
+        tbl.rows[formRecordIdx] = row;
+        persist(true);
+        showToast(`💾 Updated record #${formRecordIdx + 1}!`);
+      } else {
+        tbl.rows.push(row);
+        state.flags.addedDbRow = true;
+        baseSubView = "tables";
+        persist(true);
+        showToast(`➕ Added record to "${activeTableName}"!`);
+      }
     });
     appEl.querySelector("#selReportSrc")?.addEventListener("change", (e) => { reportSource = e.target.value; render(); });
     appEl.querySelector("#btnPyodideSqlite")?.addEventListener("click", async () => {

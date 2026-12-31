@@ -6,7 +6,7 @@ import { exportDocx, importDocx } from "../src/ooxml/docx.js";
 import { exportXlsx, importXlsxWorkbook } from "../src/ooxml/xlsx.js";
 import { exportPptx, importPptx } from "../src/ooxml/pptx.js";
 import { evaluateCell, computePivotTable } from "../src/formula-engine.js";
-import { createStarterDatabase, runSql, exportSqlScript, importSqlScript } from "../src/sql-engine.js";
+import { createStarterDatabase, runSql, exportSqlScript, importSqlScript, exportTableCsv } from "../src/sql-engine.js";
 import { MISSIONS, evaluateMissions } from "../src/missions.js";
 import { defaultOfficeState, STORAGE_KEY } from "../src/storage.js";
 
@@ -113,11 +113,21 @@ test("Pixel Base SQL Engine: CREATE, INSERT, WHERE, INNER JOIN, GROUP BY, UPDATE
   assert.equal(jRes.rows.length, 3);
   const gRes = runSql(db, "SELECT hero_id, COUNT(*) AS runs, SUM(stars) AS total_stars FROM quests GROUP BY hero_id ORDER BY total_stars DESC;");
   assert.equal(gRes.rows[0].total_stars, 8);
-  runSql(db, "CREATE TABLE badges (id INTEGER, title TEXT); INSERT INTO badges (id, title) VALUES (1, 'SQL Star'); UPDATE badges SET title = 'Master SQL Star' WHERE id = 1;");
+  runSql(db, "CREATE TABLE badges (id INTEGER PRIMARY KEY NOT NULL, hero_id INTEGER REFERENCES heroes(id), title TEXT); INSERT INTO badges (id, hero_id, title) VALUES (1, 1, 'SQL Star'); UPDATE badges SET title = 'Master SQL Star' WHERE id = 1;");
   assert.equal(db.tables.badges.rows[0].title, "Master SQL Star");
+  assert.equal(db.tables.badges.columns[0].pk, true);
+  assert.equal(db.tables.badges.columns[1].fk.table, "heroes");
+  runSql(db, "ALTER TABLE badges ADD COLUMN earned_date DATE;");
+  assert.equal(db.tables.badges.columns.length, 4);
+  const csv = exportTableCsv(db.tables.heroes);
+  assert.ok(csv.includes("id,name,specialty,level") && csv.includes("Erica"));
   const reimported = importSqlScript(exportSqlScript(db));
   assert.equal(reimported.tables.heroes.rows.length, 4);
   assert.equal(reimported.tables.quests.rows.length, 5);
+  assert.equal(reimported.tables.quests.columns[1].fk.table, "heroes");
+  assert.equal(reimported.tables.badges.columns[0].pk, true);
+  runSql(reimported, "DROP TABLE badges;");
+  assert.equal(reimported.tables.badges, undefined);
 });
 
 test("all 20 guided missions (Writer, Sheets, Slides, Base) evaluate accurately", () => {

@@ -9,8 +9,8 @@ export function createStarterDatabase() {
     tables: {
       heroes: {
         columns: [
-          { name: "id", type: "INTEGER" },
-          { name: "name", type: "TEXT" },
+          { name: "id", type: "INTEGER", pk: true, notNull: true },
+          { name: "name", type: "TEXT", notNull: true },
           { name: "specialty", type: "TEXT" },
           { name: "level", type: "INTEGER" }
         ],
@@ -23,9 +23,9 @@ export function createStarterDatabase() {
       },
       quests: {
         columns: [
-          { name: "id", type: "INTEGER" },
-          { name: "hero_id", type: "INTEGER" },
-          { name: "world", type: "TEXT" },
+          { name: "id", type: "INTEGER", pk: true, notNull: true },
+          { name: "hero_id", type: "INTEGER", notNull: true, fk: { table: "heroes", column: "id" } },
+          { name: "world", type: "TEXT", notNull: true },
           { name: "stars", type: "INTEGER" }
         ],
         rows: [
@@ -125,15 +125,44 @@ export function runSql(db, sqlText) {
   return lastResult;
 }
 
+function parseColumnDef(def) {
+  const parts = def.trim().split(/\s+/);
+  const col = { name: parts[0], type: (parts[1] || "TEXT").toUpperCase() };
+  if (/\bPRIMARY\s+KEY\b/i.test(def)) col.pk = true;
+  if (/\bNOT\s+NULL\b/i.test(def)) col.notNull = true;
+  const fkM = /\bREFERENCES\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\)/i.exec(def);
+  if (fkM) col.fk = { table: fkM[1].toLowerCase(), column: fkM[2] };
+  return col;
+}
+
 function runSingleStatement(db, stmt) {
-  // CREATE TABLE name (col1 TYPE, col2 TYPE)
+  // DROP TABLE [IF EXISTS] name
+  const dropM = /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_]*)$/i.exec(stmt);
+  if (dropM) {
+    const tName = dropM[1].toLowerCase();
+    delete db.tables[tName];
+    return { columns: [], rows: [], message: `Dropped table "${tName}".` };
+  }
+
+  // ALTER TABLE name ADD COLUMN colDef
+  const alterAddM = /^ALTER\s+TABLE\s+([a-zA-Z_][a-zA-Z0-9_]*)\s+ADD\s+(?:COLUMN\s+)?([\s\S]+)$/i.exec(stmt);
+  if (alterAddM) {
+    const tName = alterAddM[1].toLowerCase();
+    const tbl = db.tables[tName];
+    if (!tbl) throw new Error(`Table "${tName}" does not exist.`);
+    const col = parseColumnDef(alterAddM[2]);
+    if (!tbl.columns.some((c) => c.name.toLowerCase() === col.name.toLowerCase())) {
+      tbl.columns.push(col);
+      tbl.rows.forEach((r) => { r[col.name] = null; });
+    }
+    return { columns: [], rows: [], message: `Added column "${col.name}" (${col.type}) to "${tName}".` };
+  }
+
+  // CREATE TABLE name (col1 TYPE [PRIMARY KEY] [NOT NULL] [REFERENCES t(c)], ...)
   const createM = /^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(([\s\S]+)\)$/i.exec(stmt);
   if (createM) {
     const tName = createM[1].toLowerCase();
-    const cols = splitCsvArgs(createM[2]).map((def) => {
-      const parts = def.trim().split(/\s+/);
-      return { name: parts[0], type: (parts[1] || "TEXT").toUpperCase() };
-    });
+    const cols = splitCsvArgs(createM[2]).map(parseColumnDef);
     if (!db.tables[tName]) db.tables[tName] = { columns: cols, rows: [] };
     return { columns: [], rows: [], message: `Created table "${tName}" (${cols.length} columns).` };
   }
@@ -294,7 +323,13 @@ function runSingleStatement(db, stmt) {
 export function exportSqlScript(db) {
   const lines = ["-- Pixel Base Open SQL Database Export"];
   for (const [tName, tbl] of Object.entries(db.tables || {})) {
-    const colsDef = tbl.columns.map((c) => `${c.name} ${c.type}`).join(", ");
+    const colsDef = tbl.columns.map((c) => {
+      let s = `${c.name} ${c.type}`;
+      if (c.pk) s += " PRIMARY KEY";
+      if (c.notNull) s += " NOT NULL";
+      if (c.fk?.table && c.fk?.column) s += ` REFERENCES ${c.fk.table}(${c.fk.column})`;
+      return s;
+    }).join(", ");
     lines.push(`CREATE TABLE ${tName} (${colsDef});`);
     for (const r of tbl.rows) {
       const vals = tbl.columns.map((c) => {
@@ -308,6 +343,16 @@ export function exportSqlScript(db) {
     lines.push("");
   }
   return lines.join("\n");
+}
+
+export function exportTableCsv(tbl) {
+  const escCsv = (v) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const header = tbl.columns.map((c) => escCsv(c.name)).join(",");
+  const rows = (tbl.rows || []).map((r) => tbl.columns.map((c) => escCsv(r[c.name])).join(","));
+  return [header, ...rows].join("\n");
 }
 
 export function importSqlScript(sqlText) {
