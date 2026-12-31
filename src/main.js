@@ -35,6 +35,9 @@ let dbSortAsc = true;
 let formRecordIdx = -1; // -1 = New Record mode, 0..n-1 = Editing existing record
 let reportSource = "join"; // join | table:<name>
 let dashDraft = { type: "bar", title: "", table: "quests", groupCol: "world", valueCol: "stars", agg: "SUM", color: "#0f766e" };
+let ribbonTab = "home";
+let writerInTable = false;
+let lastWriterCell = null;
 let lastSqlResult = null;
 let pyodideInstance = null;
 let pyodideStatus = "offline";
@@ -290,11 +293,12 @@ function renderSlidesWorkspace() {
   const theme = SLIDE_THEMES[state.slidesTheme] || SLIDE_THEMES.cream;
   const selItem = (slide.items || []).find((x) => x.id === selectedSlideItemId);
   return `
-    <div>
-      <div class="slides-editor-grid">
-        <div class="slide-filmstrip no-print">
-          ${state.slides.map((sl, idx) => `<button type="button" class="slide-thumb${idx === activeSlideIdx ? " is-active" : ""}" data-slide-idx="${idx}"><strong>#${idx + 1}</strong> ${esc((sl.items?.[0]?.text || `Slide ${idx + 1}`).slice(0, 22))}</button>`).join("")}
-        </div>
+    <div class="slides-editor-grid">
+      <div class="slide-filmstrip no-print">
+        <div style="font-family:var(--font-mono);font-size:11px;font-weight:900;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.04em;">Slides (${state.slides.length})</div>
+        ${state.slides.map((sl, idx) => `<button type="button" class="slide-thumb${idx === activeSlideIdx ? " is-active" : ""}" data-slide-idx="${idx}"><strong>#${idx + 1}</strong> ${esc((sl.items?.[0]?.text || `Slide ${idx + 1}`).slice(0, 22))}</button>`).join("")}
+      </div>
+      <div class="slide-stage-wrap">
         <div id="slideStage" class="slide-stage" style="background:${theme.bg};color:${theme.ink};">
           ${(slide.items || []).map((it) => {
             const sel = it.id === selectedSlideItemId;
@@ -409,16 +413,13 @@ function renderBaseWorkspace() {
   if (!qbCols.includes(qbFilterCol)) qbFilterCol = qbCols[0];
   if (!qbCols.includes(qbOrderCol)) qbOrderCol = qbCols[0];
 
-  const tableBar = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-      <div class="hud-group" style="flex-wrap:wrap;">
-        ${tableNames.map((t) => `<button type="button" class="btn btn-sm${t === activeTableName ? " btn-primary" : ""}" data-db-table="${esc(t)}">📋 ${esc(t)} (${state.db.tables[t].rows.length})</button>`).join("")}
-      </div>
-      <div class="hud-group">
-        <button type="button" class="btn btn-gold btn-sm" id="btnNewTable">+ New Table</button>
-        <button type="button" class="btn btn-sm${baseSubView === "design" ? " btn-primary" : ""}" data-base-view="${baseSubView === "design" ? "tables" : "design"}">${baseSubView === "design" ? "📋 Datasheet" : "🛠️ Schema"}</button>
-      </div>
-    </div>
+  const tableBar = "";
+  const leftBaseRail = `
+    <aside class="base-left-rail no-print">
+      <div style="font-family:var(--font-mono);font-size:11px;font-weight:900;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.04em;">Tables (${tableNames.length})</div>
+      ${tableNames.map((t) => `<button type="button" class="slide-thumb${t === activeTableName ? " is-active" : ""}" data-db-table="${esc(t)}">📋 <strong>${esc(t)}</strong> <span style="opacity:0.7;">(${state.db.tables[t].rows.length})</span></button>`).join("")}
+      <button type="button" class="btn btn-gold btn-sm" id="btnNewTable" style="justify-content:center;flex-shrink:0;">+ New Table</button>
+    </aside>
   `;
 
   let bodyHtml = "";
@@ -679,7 +680,7 @@ function renderBaseWorkspace() {
     `;
   }
 
-  return `<div>${bodyHtml}</div>`;
+  return `<div class="base-shell-grid">${leftBaseRail}<div class="base-content-wrap">${bodyHtml}</div></div>`;
 }
 
 function ensureDashboards() {
@@ -1139,10 +1140,119 @@ function openPresentOverlay() {
   drawPresent();
 }
 
-function renderDockedRibbon() {
+function getActiveDocTitle() {
+  if (state.activeApp === "writer") return state.writerTitle || "My_First_Report";
+  if (state.activeApp === "sheets") return state.sheetTitle || "Family_Budget";
+  if (state.activeApp === "slides") return state.slidesTitle || "My_Awesome_Deck";
+  return state.dbTitle || "Family_Quest_DB";
+}
+
+function setActiveDocTitle(val) {
+  if (state.activeApp === "writer") state.writerTitle = val;
+  else if (state.activeApp === "sheets") state.sheetTitle = val;
+  else if (state.activeApp === "slides") state.slidesTitle = val;
+  else state.dbTitle = val;
+}
+
+function getRibbonTabsForApp() {
   if (state.activeApp === "writer") {
+    const tabs = [
+      { id: "home", label: "Home" },
+      { id: "insert", label: "Insert" },
+      { id: "layout", label: "Layout" },
+      { id: "file", label: "File" }
+    ];
+    tabs.push({ id: "table", label: "🛠️ Table Tools", context: true, hidden: !writerInTable });
+    return tabs;
+  }
+  if (state.activeApp === "sheets") {
+    return [
+      { id: "home", label: "Home" },
+      { id: "data", label: "Data & Charts" },
+      { id: "file", label: "File" }
+    ];
+  }
+  if (state.activeApp === "slides") {
+    const slide = state.slides[Math.min(activeSlideIdx, state.slides.length - 1)];
+    const hasSel = Boolean((slide?.items || []).find((x) => x.id === selectedSlideItemId));
+    return [
+      { id: "home", label: "Home" },
+      { id: "insert", label: "Insert" },
+      { id: "design", label: "Design" },
+      { id: "file", label: "File" },
+      { id: "item", label: "🎨 Item Tools", context: true, hidden: !hasSel }
+    ];
+  }
+  return [
+    { id: "views", label: "Views" },
+    { id: "data", label: "Import / Export" }
+  ];
+}
+
+function getValidRibbonTab() {
+  const tabs = getRibbonTabsForApp().filter((t) => !t.hidden);
+  if (tabs.some((t) => t.id === ribbonTab)) return ribbonTab;
+  ribbonTab = tabs[0].id;
+  return ribbonTab;
+}
+
+function renderRibbonTabs() {
+  const active = getValidRibbonTab();
+  return getRibbonTabsForApp()
+    .map((t) => `<button type="button" class="rbn-tab${t.id === active ? " is-active" : ""}${t.context ? " is-context" : ""}" data-ribbon-tab="${t.id}"${t.id === "table" ? ` id="ctxTableTab"` : ""}${t.hidden ? ` style="display:none;"` : ""}>${t.label}</button>`)
+    .join("");
+}
+
+function renderDockedRibbon() {
+  const tab = getValidRibbonTab();
+
+  if (state.activeApp === "writer") {
+    if (tab === "insert") {
+      return `
+        <button type="button" class="rbn-btn is-primary" id="btnInsertTable" title="Insert Custom Table">${ico("table")}<span>+ Table</span></button>
+        <button type="button" class="rbn-btn" id="btnInsertCallout" title="Insert Callout Box">${ico("callout")}<span>Callout</span></button>
+        <button type="button" class="rbn-btn" id="btnInsertSticker" title="Insert Hero Sticker">⭐<span>Sticker</span></button>
+      `;
+    }
+    if (tab === "layout") {
+      return `
+        <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:900;color:var(--ink-muted);">Margins:</span>
+        <select id="selWriterMargin" class="rbn-input" title="Page Margins">
+          <option value="narrow"${state.writerMargin === "narrow" ? " selected" : ""}>Narrow (0.5")</option>
+          <option value="normal"${state.writerMargin === "normal" ? " selected" : ""}>Normal (1.0")</option>
+          <option value="wide"${state.writerMargin === "wide" ? " selected" : ""}>Wide (1.5")</option>
+        </select>
+        <span class="office-divider"></span>
+        <button type="button" class="rbn-btn is-gold" id="btnPrintDoc" title="Print Document (Ctrl+P)">${ico("print")}<span>Print Preview</span></button>
+      `;
+    }
+    if (tab === "file") {
+      return `
+        <input id="writerFileName" class="rbn-input" type="text" value="${esc(state.writerTitle)}" style="width:140px;" title="Document Name" />
+        <button type="button" class="rbn-btn is-primary" id="btnExportDocx" title="Save .docx (Ctrl+S)">${ico("save")}<span>Save .docx</span></button>
+        <label class="rbn-btn" title="Open .docx">${ico("open")}<span>Open .docx</span><input type="file" id="inpOpenDocx" accept=".docx" hidden /></label>
+        <button type="button" class="rbn-btn is-gold" id="btnPrintDoc" title="Print Document (Ctrl+P)">${ico("print")}<span>Print</span></button>
+      `;
+    }
+    if (tab === "table") {
+      return `
+        <button type="button" class="rbn-btn" data-tbl-act="addRowAbove" title="Insert Row Above">⬆ +Row</button>
+        <button type="button" class="rbn-btn" data-tbl-act="addRowBelow" title="Insert Row Below">⬇ +Row</button>
+        <button type="button" class="rbn-btn" data-tbl-act="delRow" title="Delete Current Row">− Row</button>
+        <span class="office-divider"></span>
+        <button type="button" class="rbn-btn" data-tbl-act="addColLeft" title="Insert Column Left">⬅ +Col</button>
+        <button type="button" class="rbn-btn" data-tbl-act="addColRight" title="Insert Column Right">➡ +Col</button>
+        <button type="button" class="rbn-btn" data-tbl-act="delCol" title="Delete Current Column">− Col</button>
+        <span class="office-divider"></span>
+        <button type="button" class="rbn-btn is-gold" data-tbl-act="toggleHeader" title="Toggle Header Row Shading">★ Header</button>
+        <button type="button" class="rbn-btn is-danger" data-tbl-act="delTable" title="Delete Entire Table">🗑 Table</button>
+      `;
+    }
+    // Home tab
     return `
-      <input id="writerFileName" class="rbn-input" type="text" value="${esc(state.writerTitle)}" style="width:118px;" title="Document Name" />
+      <button type="button" class="rbn-btn" data-cmd="undo" title="Undo (Ctrl+Z)">↩</button>
+      <button type="button" class="rbn-btn" data-cmd="redo" title="Redo (Ctrl+Y)">↪</button>
+      <span class="office-divider"></span>
       <select id="selWriterFont" class="rbn-input" title="Font Family">
         <option value="sans"${state.writerFont === "sans" ? " selected" : ""}>Sans</option>
         <option value="serif"${state.writerFont === "serif" ? " selected" : ""}>Serif</option>
@@ -1151,100 +1261,243 @@ function renderDockedRibbon() {
       <select id="selWriterSize" class="rbn-input" title="Font Size">
         ${["14px", "16px", "18px", "22px"].map((sz) => `<option value="${sz}"${state.writerSize === sz ? " selected" : ""}>${sz}</option>`).join("")}
       </select>
-      <select id="selWriterMargin" class="rbn-input" title="Page Margins">
-        <option value="narrow"${state.writerMargin === "narrow" ? " selected" : ""}>Narrow</option>
-        <option value="normal"${state.writerMargin === "normal" ? " selected" : ""}>Normal</option>
-        <option value="wide"${state.writerMargin === "wide" ? " selected" : ""}>Wide</option>
-      </select>
       <span class="office-divider"></span>
-      <button type="button" class="rbn-btn" data-cmd="undo" title="Undo">↩</button>
-      <button type="button" class="rbn-btn" data-cmd="redo" title="Redo">↪</button>
       <button type="button" class="rbn-btn" data-cmd="formatBlock" data-val="H1" title="Heading 1">H1</button>
       <button type="button" class="rbn-btn" data-cmd="formatBlock" data-val="H2" title="Heading 2">H2</button>
-      <button type="button" class="rbn-btn" data-cmd="formatBlock" data-val="P" title="Paragraph">P</button>
-      <button type="button" class="rbn-btn" data-cmd="bold" title="Bold"><strong>B</strong></button>
-      <button type="button" class="rbn-btn" data-cmd="italic" title="Italic"><em>I</em></button>
-      <button type="button" class="rbn-btn" data-cmd="underline" title="Underline"><u>U</u></button>
-      <input type="color" id="writerColor" value="#1b2a4a" title="Text Color" style="width:24px;height:24px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;flex-shrink:0;" />
-      <input type="color" id="writerHiColor" value="#fef08a" title="Highlight Color" style="width:24px;height:24px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;flex-shrink:0;" />
+      <button type="button" class="rbn-btn" data-cmd="formatBlock" data-val="P" title="Normal Paragraph">P</button>
+      <span class="office-divider"></span>
+      <button type="button" class="rbn-btn" data-cmd="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+      <button type="button" class="rbn-btn" data-cmd="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+      <button type="button" class="rbn-btn" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+      <input type="color" id="writerColor" value="#1b2a4a" title="Text Color" style="width:26px;height:26px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;flex-shrink:0;" />
+      <input type="color" id="writerHiColor" value="#fef08a" title="Highlight Color" style="width:26px;height:26px;border:2px solid #1b2a4a;border-radius:6px;cursor:pointer;flex-shrink:0;" />
+      <span class="office-divider"></span>
       <button type="button" class="rbn-btn" data-cmd="justifyLeft" title="Align Left">⬅</button>
       <button type="button" class="rbn-btn" data-cmd="justifyCenter" title="Center">↔</button>
       <button type="button" class="rbn-btn" data-cmd="justifyRight" title="Align Right">➡</button>
       <button type="button" class="rbn-btn" data-cmd="insertUnorderedList" title="Bullet List">•</button>
       <button type="button" class="rbn-btn" data-cmd="insertOrderedList" title="Numbered List">1.</button>
-      <span class="office-divider"></span>
-      <button type="button" class="rbn-btn" id="btnInsertTable" title="Insert Table">${ico("table")}<span class="rbn-lbl">Table</span></button>
-      <button type="button" class="rbn-btn" id="btnInsertCallout" title="Insert Callout">${ico("callout")}<span class="rbn-lbl">Callout</span></button>
-      <button type="button" class="rbn-btn" id="btnInsertSticker" title="Insert Sticker">⭐<span class="rbn-lbl">Sticker</span></button>
-      <span class="office-divider"></span>
-      <button type="button" class="rbn-btn is-primary" id="btnExportDocx" title="Save .docx">${ico("save")}<span class="rbn-lbl">Save</span></button>
-      <label class="rbn-btn" title="Open .docx">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenDocx" accept=".docx" hidden /></label>
-      <button type="button" class="rbn-btn is-gold" id="btnPrintDoc" title="Print Document">${ico("print")}<span class="rbn-lbl">Print</span></button>
     `;
   }
+
   if (state.activeApp === "sheets") {
+    const sheet = getCurSheet();
+    const curFmt = sheet.formats?.[activeCell] || {};
+    if (tab === "data") {
+      return `
+        <button type="button" class="rbn-btn" id="btnSortAZ" title="Sort A→Z">↕<span>Sort A→Z</span></button>
+        <button type="button" class="rbn-btn${showPivot ? " is-primary" : ""}" id="btnTogglePivot" title="Toggle Pivot Table">${ico("pivot")}<span>Pivot Table</span></button>
+        <span class="office-divider"></span>
+        <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:900;color:var(--ink-muted);">Chart:</span>
+        <button type="button" class="rbn-btn${state.chartType === "bar" ? " is-active" : ""}" data-chart-type="bar">📊 Bar</button>
+        <button type="button" class="rbn-btn${state.chartType === "line" ? " is-active" : ""}" data-chart-type="line">📈 Line</button>
+        <button type="button" class="rbn-btn${state.chartType === "pie" ? " is-active" : ""}" data-chart-type="pie">🥧 Pie</button>
+      `;
+    }
+    if (tab === "file") {
+      return `
+        <input id="sheetFileName" class="rbn-input" type="text" value="${esc(state.sheetTitle)}" style="width:140px;" title="Workbook Name" />
+        <button type="button" class="rbn-btn is-primary" id="btnExportXlsx" title="Save .xlsx (Ctrl+S)">${ico("save")}<span>Save .xlsx</span></button>
+        <label class="rbn-btn" title="Open .xlsx">${ico("open")}<span>Open .xlsx</span><input type="file" id="inpOpenXlsx" accept=".xlsx" hidden /></label>
+        <button type="button" class="rbn-btn is-gold" id="btnPrintSheet" title="Print Sheet (Ctrl+P)">${ico("print")}<span>Print</span></button>
+      `;
+    }
     return `
-      <input id="sheetFileName" class="rbn-input" type="text" value="${esc(state.sheetTitle)}" style="width:124px;" title="Workbook Name" />
+      <button type="button" class="rbn-btn${curFmt.bold ? " is-active" : ""}" id="btnCellBold" title="Bold Cell"><strong>B</strong></button>
+      <button type="button" class="rbn-btn${curFmt.currency ? " is-active" : ""}" id="btnCellCurrency" title="Currency Format ($)">$</button>
+      <button type="button" class="rbn-btn${curFmt.percent ? " is-active" : ""}" id="btnCellPercent" title="Percent Format (%)">%</button>
+      <button type="button" class="rbn-btn${curFmt.bg ? " is-active" : ""}" id="btnCellFill" title="Highlight Fill">🎨 Fill</button>
       <span class="office-divider"></span>
-      <button type="button" class="rbn-btn" id="btnCellBold" title="Bold"><strong>B</strong></button>
-      <button type="button" class="rbn-btn" id="btnCellCurrency" title="Currency ($)">$</button>
-      <button type="button" class="rbn-btn" id="btnCellPercent" title="Percent (%)">%</button>
-      <button type="button" class="rbn-btn" id="btnCellFill" title="Fill Color">🎨</button>
-      <button type="button" class="rbn-btn" id="btnSortAZ" title="Sort A→Z">↕<span class="rbn-lbl">Sort</span></button>
-      <button type="button" class="rbn-btn${showPivot ? " is-primary" : ""}" id="btnTogglePivot" title="Toggle Pivot Table">${ico("pivot")}<span class="rbn-lbl">Pivot</span></button>
-      <button type="button" class="rbn-btn" id="btnFxList" title="Formula Reference">ƒx<span class="rbn-lbl">Formulas</span></button>
-      <span class="office-divider"></span>
-      <button type="button" class="rbn-btn is-primary" id="btnExportXlsx" title="Save .xlsx">${ico("save")}<span class="rbn-lbl">Save</span></button>
-      <label class="rbn-btn" title="Open .xlsx">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenXlsx" accept=".xlsx" hidden /></label>
-      <button type="button" class="rbn-btn is-gold" id="btnPrintSheet" title="Print Sheet">${ico("print")}<span class="rbn-lbl">Print</span></button>
+      <button type="button" class="rbn-btn" id="btnSortAZ" title="Sort A→Z">↕<span>Sort</span></button>
+      <button type="button" class="rbn-btn${showPivot ? " is-primary" : ""}" id="btnTogglePivot" title="Pivot Table">${ico("pivot")}<span>Pivot</span></button>
+      <button type="button" class="rbn-btn" id="btnFxList" title="Formula Reference (32+ Functions)">ƒx<span>Formulas</span></button>
     `;
   }
+
   if (state.activeApp === "slides") {
     const slide = state.slides[Math.min(activeSlideIdx, state.slides.length - 1)];
     const selItem = (slide?.items || []).find((x) => x.id === selectedSlideItemId);
+    if (tab === "insert") {
+      return `
+        <button type="button" class="rbn-btn" data-stencil="title" title="Add Title">T<span>Title</span></button>
+        <button type="button" class="rbn-btn" data-stencil="sticky" title="Add Sticky Note">${ico("callout")}<span>Sticky</span></button>
+        <button type="button" class="rbn-btn" data-stencil="star" title="Add Star">⭐<span>Star</span></button>
+        <button type="button" class="rbn-btn" data-stencil="arrow" title="Add Arrow">➔<span>Arrow</span></button>
+        <button type="button" class="rbn-btn" data-stencil="hero" title="Add Hero Sprite">🦸<span>Hero</span></button>
+      `;
+    }
+    if (tab === "design") {
+      return `
+        <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:900;color:var(--ink-muted);">Slide Theme:</span>
+        <select id="selSlideTheme" class="rbn-input" title="Slide Theme">
+          ${Object.entries(SLIDE_THEMES).map(([k, v]) => `<option value="${k}"${k === state.slidesTheme ? " selected" : ""}>${v.name}</option>`).join("")}
+        </select>
+        <span class="office-divider"></span>
+        <button type="button" class="rbn-btn is-gold" id="btnPresentMode" title="Present Fullscreen">${ico("present")}<span>Present</span></button>
+      `;
+    }
+    if (tab === "file") {
+      return `
+        <input id="slidesFileName" class="rbn-input" type="text" value="${esc(state.slidesTitle)}" style="width:140px;" title="Deck Name" />
+        <button type="button" class="rbn-btn is-primary" id="btnExportPptx" title="Save .pptx (Ctrl+S)">${ico("save")}<span>Save .pptx</span></button>
+        <label class="rbn-btn" title="Open .pptx">${ico("open")}<span>Open .pptx</span><input type="file" id="inpOpenPptx" accept=".pptx" hidden /></label>
+        <button type="button" class="rbn-btn is-gold" id="btnPrintSlides" title="Print Slides (Ctrl+P)">${ico("print")}<span>Print</span></button>
+      `;
+    }
+    if (tab === "item" && selItem) {
+      return `
+        <span style="font-family:var(--font-mono);font-size:11.5px;font-weight:900;color:#92400e;">Selected Item:</span>
+        <input type="color" id="inpItemBg" value="${selItem.bg && selItem.bg.startsWith("#") ? selItem.bg : "#fef3c7"}" title="Box Fill Color" style="width:26px;height:26px;border:2px solid #1b2a4a;border-radius:6px;flex-shrink:0;" />
+        <button type="button" class="rbn-btn" id="btnItemWider" title="Make Wider">+W</button>
+        <button type="button" class="rbn-btn" id="btnItemNarrow" title="Make Narrower">-W</button>
+        <button type="button" class="rbn-btn is-danger" id="btnDelItem" title="Delete Selected Item">🗑 Delete</button>
+      `;
+    }
     return `
-      <input id="slidesFileName" class="rbn-input" type="text" value="${esc(state.slidesTitle)}" style="width:118px;" title="Deck Name" />
-      <button type="button" class="rbn-btn" id="btnAddSlide" title="New Slide">+Slide</button>
-      <button type="button" class="rbn-btn" id="btnDupSlide" title="Duplicate Slide">❐</button>
+      <button type="button" class="rbn-btn is-primary" id="btnAddSlide" title="New Slide">+ Slide</button>
+      <button type="button" class="rbn-btn" id="btnDupSlide" title="Duplicate Slide">❐<span>Duplicate</span></button>
       <button type="button" class="rbn-btn" id="btnMoveSlideUp" title="Move Slide Up" ${activeSlideIdx === 0 ? "disabled" : ""}>▲</button>
       <button type="button" class="rbn-btn" id="btnMoveSlideDown" title="Move Slide Down" ${activeSlideIdx >= state.slides.length - 1 ? "disabled" : ""}>▼</button>
       <button type="button" class="rbn-btn" id="btnDelSlide" title="Delete Slide" ${state.slides.length <= 1 ? "disabled" : ""}>🗑</button>
-      <select id="selSlideTheme" class="rbn-input" title="Slide Theme">
-        ${Object.entries(SLIDE_THEMES).map(([k, v]) => `<option value="${k}"${k === state.slidesTheme ? " selected" : ""}>${v.name}</option>`).join("")}
-      </select>
       <span class="office-divider"></span>
-      <button type="button" class="rbn-btn" data-stencil="title" title="Add Title">T</button>
-      <button type="button" class="rbn-btn" data-stencil="sticky" title="Add Sticky">${ico("callout")}<span class="rbn-lbl">Sticky</span></button>
-      <button type="button" class="rbn-btn" data-stencil="star" title="Add Star">⭐</button>
-      <button type="button" class="rbn-btn" data-stencil="arrow" title="Add Arrow">➔</button>
-      <button type="button" class="rbn-btn" data-stencil="hero" title="Add Hero">🦸</button>
-      ${selItem ? `<input type="color" id="inpItemBg" value="${selItem.bg && selItem.bg.startsWith("#") ? selItem.bg : "#fef3c7"}" title="Box Fill" style="width:24px;height:24px;border:2px solid #1b2a4a;border-radius:6px;flex-shrink:0;" /><button type="button" class="rbn-btn" id="btnItemWider" title="Wider">+W</button><button type="button" class="rbn-btn" id="btnItemNarrow" title="Narrower">-W</button><button type="button" class="rbn-btn is-danger" id="btnDelItem" title="Delete Item">✕</button>` : ""}
-      <span class="office-divider"></span>
-      <button type="button" class="rbn-btn is-gold" id="btnPresentMode" title="Present Fullscreen">${ico("present")}<span class="rbn-lbl">Present</span></button>
-      <button type="button" class="rbn-btn is-primary" id="btnExportPptx" title="Save .pptx">${ico("save")}<span class="rbn-lbl">Save</span></button>
-      <label class="rbn-btn" title="Open .pptx">${ico("open")}<span class="rbn-lbl">Open</span><input type="file" id="inpOpenPptx" accept=".pptx" hidden /></label>
-      <button type="button" class="rbn-btn" id="btnPrintSlides" title="Print Slides">${ico("print")}<span class="rbn-lbl">Print</span></button>
+      <button type="button" class="rbn-btn is-gold" id="btnPresentMode" title="Present Fullscreen">${ico("present")}<span>Present</span></button>
+    `;
+  }
+
+  // Base
+  if (tab === "data") {
+    return `
+      <input id="dbFileName" class="rbn-input" type="text" value="${esc(state.dbTitle || "Family_Quest_DB")}" style="width:140px;" title="Database Name" />
+      <button type="button" class="rbn-btn is-gold" id="btnOpenImportWizard" title="Import CSV, XLSX, JSON, or SQL">📥<span>Import Wizard</span></button>
+      <button type="button" class="rbn-btn is-primary" id="btnOpenExportModal" title="Export XLSX, CSV, JSON, or SQL (Ctrl+S)">📤<span>Export Dataset</span></button>
+      <button type="button" class="rbn-btn" id="btnPyodideSqlite" title="Pyodide SQLite3">🐍<span>${pyodideStatus === "ready" ? "SQLite✓" : pyodideStatus === "loading" ? "..." : "SQLite"}</span></button>
+      <button type="button" class="rbn-btn" id="btnPrintBase" title="Print Report / Dashboard (Ctrl+P)">${ico("print")}<span>Print</span></button>
     `;
   }
   return `
-    <input id="dbFileName" class="rbn-input" type="text" value="${esc(state.dbTitle || "Family_Quest_DB")}" style="width:124px;" title="Database Name" />
-    <button type="button" class="rbn-btn${baseSubView === "tables" ? " is-primary" : ""}" data-base-view="tables" title="Tables Datasheet">${ico("table")}<span class="rbn-lbl">Tables</span></button>
-    <button type="button" class="rbn-btn${baseSubView === "design" ? " is-primary" : ""}" data-base-view="design" title="Schema Designer">🛠️<span class="rbn-lbl">Schema</span></button>
-    <button type="button" class="rbn-btn${baseSubView === "sql" ? " is-primary" : ""}" data-base-view="sql" title="SQL Studio">${ico("sql")}<span class="rbn-lbl">SQL</span></button>
-    <button type="button" class="rbn-btn${baseSubView === "form" ? " is-primary" : ""}" data-base-view="form" title="Data Entry Form">${ico("writer")}<span class="rbn-lbl">Form</span></button>
-    <button type="button" class="rbn-btn${baseSubView === "report" ? " is-primary" : ""}" data-base-view="report" title="Printable Report">${ico("chart")}<span class="rbn-lbl">Report</span></button>
-    <button type="button" class="rbn-btn${baseSubView === "dashboard" ? " is-primary" : ""}" data-base-view="dashboard" title="Interactive Dashboards">📈<span class="rbn-lbl">Dashboards</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "tables" ? " is-primary" : ""}" data-base-view="tables" title="Tables Datasheet">${ico("table")}<span>Tables</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "design" ? " is-primary" : ""}" data-base-view="design" title="Schema Designer">🛠️<span>Schema</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "sql" ? " is-primary" : ""}" data-base-view="sql" title="SQL Studio">${ico("sql")}<span>SQL</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "form" ? " is-primary" : ""}" data-base-view="form" title="Data Entry Form">${ico("writer")}<span>Form</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "report" ? " is-primary" : ""}" data-base-view="report" title="Printable Report">${ico("chart")}<span>Report</span></button>
+    <button type="button" class="rbn-btn${baseSubView === "dashboard" ? " is-primary" : ""}" data-base-view="dashboard" title="Interactive Dashboards">📈<span>Dashboards</span></button>
     <span class="office-divider"></span>
-    <button type="button" class="rbn-btn is-gold" id="btnOpenImportWizard" title="Import CSV, XLSX, JSON, or SQL">📥<span class="rbn-lbl">Import</span></button>
-    <button type="button" class="rbn-btn is-primary" id="btnOpenExportModal" title="Export XLSX, CSV, JSON, or SQL">📤<span class="rbn-lbl">Export</span></button>
-    <button type="button" class="rbn-btn" id="btnPyodideSqlite" title="Pyodide SQLite3">🐍<span class="rbn-lbl">${pyodideStatus === "ready" ? "SQLite✓" : pyodideStatus === "loading" ? "..." : "SQLite"}</span></button>
-    <button type="button" class="rbn-btn" id="btnPrintBase" title="Print Report / Dashboard">${ico("print")}<span class="rbn-lbl">Print</span></button>
+    <button type="button" class="rbn-btn is-gold" id="btnOpenImportWizard" title="Import CSV, XLSX, JSON, or SQL">📥<span>Import</span></button>
+    <button type="button" class="rbn-btn is-primary" id="btnOpenExportModal" title="Export Dataset">📤<span>Export</span></button>
   `;
+}
+
+function openInsertTableModal(editor, syncWriter) {
+  let rows = 3, cols = 3, hasHeader = true;
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" id="insTblB">
+      <div class="modal-card" style="max-width:340px;text-align:left;">
+        <div class="section-head" style="margin-bottom:8px;">
+          <h2 style="margin:0;">📊 Insert Table</h2>
+          <button type="button" class="btn btn-sm" id="insTblClose">✕</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+          <label style="font-family:var(--font-mono);font-size:12px;font-weight:900;">Rows (1–10):
+            <input id="insTblRows" class="pixel-input" type="number" min="1" max="10" value="3" style="width:100%;margin-top:4px;padding:5px;" />
+          </label>
+          <label style="font-family:var(--font-mono);font-size:12px;font-weight:900;">Columns (1–8):
+            <input id="insTblCols" class="pixel-input" type="number" min="1" max="8" value="3" style="width:100%;margin-top:4px;padding:5px;" />
+          </label>
+        </div>
+        <label style="font-family:var(--font-mono);font-size:12px;font-weight:800;display:block;margin-bottom:12px;">
+          <input type="checkbox" id="insTblHdr" checked /> Include shaded header row
+        </label>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-sm" id="insTblCancel">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="insTblOk">✓ Insert Table</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const close = () => { modalRoot.innerHTML = ""; };
+  modalRoot.querySelector("#insTblClose")?.addEventListener("click", close);
+  modalRoot.querySelector("#insTblCancel")?.addEventListener("click", close);
+  modalRoot.querySelector("#insTblB")?.addEventListener("click", (e) => { if (e.target.id === "insTblB") close(); });
+  modalRoot.querySelector("#insTblOk")?.addEventListener("click", () => {
+    rows = Math.max(1, Math.min(10, parseInt(modalRoot.querySelector("#insTblRows")?.value || "3", 10) || 3));
+    cols = Math.max(1, Math.min(8, parseInt(modalRoot.querySelector("#insTblCols")?.value || "3", 10) || 3));
+    hasHeader = Boolean(modalRoot.querySelector("#insTblHdr")?.checked);
+    let html = "<table>";
+    for (let r = 0; r < rows; r++) {
+      html += "<tr>";
+      for (let c = 0; c < cols; c++) {
+        if (r === 0 && hasHeader) html += `<th>Col ${c + 1}</th>`;
+        else html += `<td>${r === 0 ? `Cell ${c + 1}` : ""}</td>`;
+      }
+      html += "</tr>";
+    }
+    html += "</table><p></p>";
+    editor.insertAdjacentHTML("beforeend", html);
+    close();
+    syncWriter();
+    showToast(`📊 Inserted ${rows}×${cols} table!`);
+  });
+}
+
+function modifyWriterTable(action, editor, syncWriter) {
+  const cell = lastWriterCell && editor.contains(lastWriterCell)
+    ? lastWriterCell
+    : editor.querySelector("td, th");
+  if (!cell) { showToast("⚠️ Click inside a table first!"); return; }
+  const tr = cell.closest("tr");
+  const table = cell.closest("table");
+  if (!tr || !table) return;
+  const colIdx = Array.from(tr.children).indexOf(cell);
+
+  if (action === "addRowAbove" || action === "addRowBelow") {
+    const newTr = document.createElement("tr");
+    for (let i = 0; i < tr.children.length; i++) {
+      const td = document.createElement("td");
+      td.innerHTML = "&nbsp;";
+      newTr.appendChild(td);
+    }
+    if (action === "addRowAbove") tr.parentNode.insertBefore(newTr, tr);
+    else tr.parentNode.insertBefore(newTr, tr.nextSibling);
+  } else if (action === "delRow") {
+    const allRows = table.querySelectorAll("tr");
+    if (allRows.length <= 1) table.remove();
+    else tr.remove();
+  } else if (action === "addColLeft" || action === "addColRight") {
+    table.querySelectorAll("tr").forEach((r, rIdx) => {
+      const isHdr = rIdx === 0 && r.children[0]?.tagName === "TH";
+      const el = document.createElement(isHdr ? "th" : "td");
+      el.innerHTML = isHdr ? "Header" : "&nbsp;";
+      const ref = r.children[colIdx];
+      if (action === "addColLeft") r.insertBefore(el, ref || null);
+      else r.insertBefore(el, ref ? ref.nextSibling : null);
+    });
+  } else if (action === "delCol") {
+    if (tr.children.length <= 1) table.remove();
+    else table.querySelectorAll("tr").forEach((r) => { if (r.children[colIdx]) r.children[colIdx].remove(); });
+  } else if (action === "toggleHeader") {
+    const firstRow = table.querySelector("tr");
+    if (firstRow) {
+      const toTh = firstRow.children[0]?.tagName !== "TH";
+      Array.from(firstRow.children).forEach((c) => {
+        const repl = document.createElement(toTh ? "th" : "td");
+        repl.innerHTML = c.innerHTML;
+        c.replaceWith(repl);
+      });
+    }
+  } else if (action === "delTable") {
+    table.remove();
+    writerInTable = false;
+    lastWriterCell = null;
+    ribbonTab = "home";
+  }
+  syncWriter();
+  if (action === "delTable") render();
 }
 
 function render() {
   const totalStars = state.profiles?.[0]?.totalStars || 0;
   const doneCount = (state.completedMissionIds || []).length;
+  const isFlush = state.activeApp === "slides" || state.activeApp === "base";
 
   appEl.innerHTML = `
     <header class="office-dock no-print">
@@ -1255,12 +1508,18 @@ function render() {
           <button type="button" class="office-tab${state.activeApp === "slides" ? " is-active" : ""}" data-switch-app="slides" title="Slides (.pptx)">${ico("slides")}<span>Slides</span><span class="tab-ext"> (.pptx)</span></button>
           <button type="button" class="office-tab${state.activeApp === "base" ? " is-active" : ""}" data-switch-app="base" title="Base (.sql)">${ico("base")}<span>Base</span><span class="tab-ext"> (.sql)</span></button>
         </div>
+        <div class="topbar-title-wrap">
+          <input id="activeDocTitle" class="topbar-title-input" type="text" value="${esc(getActiveDocTitle())}" title="Rename File" />
+        </div>
         <div class="office-utils">
-          <button type="button" class="office-util-btn" id="btnToggleMissions" title="Guided Missions">${ico("missions")}<span>${doneCount}/${MISSIONS.length}</span></button>
+          <button type="button" class="office-util-btn" id="btnToggleMissions" title="Toggle Guided Missions Panel">${ico("missions")}<span>${doneCount}/${MISSIONS.length}</span></button>
           <span class="office-star-badge" title="Total Stars">★${totalStars}</span>
           <a class="office-util-btn" href="./docs/index.html" target="_blank" rel="noopener" title="Help & Documentation">${ico("help")}<span class="util-lbl">Docs</span></a>
           <button type="button" class="office-util-btn" id="btnResetDemo" title="Reset Templates">${ico("reset")}</button>
         </div>
+      </div>
+      <div class="office-ribbon-tabs" id="officeRibbonTabs">
+        ${renderRibbonTabs()}
       </div>
       <div class="office-ribbon" id="officeRibbon">
         ${renderDockedRibbon()}
@@ -1268,7 +1527,7 @@ function render() {
     </header>
 
     <div class="office-layout${state.showMissions ? "" : " missions-collapsed"}">
-      <main>
+      <main class="office-main${isFlush ? " is-flush" : ""}">
         ${state.activeApp === "writer" ? renderWriterWorkspace() : state.activeApp === "sheets" ? renderSheetsWorkspace() : state.activeApp === "slides" ? renderSlidesWorkspace() : renderBaseWorkspace()}
       </main>
       ${renderMissionsPanel()}
@@ -1279,7 +1538,9 @@ function render() {
 }
 
 function bindEvents() {
-  appEl.querySelectorAll("[data-switch-app]").forEach((b) => b.addEventListener("click", () => { state.activeApp = b.dataset.switchApp; selectedSlideItemId = null; persist(true); }));
+  appEl.querySelectorAll("[data-switch-app]").forEach((b) => b.addEventListener("click", () => { state.activeApp = b.dataset.switchApp; selectedSlideItemId = null; writerInTable = false; lastWriterCell = null; ribbonTab = state.activeApp === "base" ? "views" : "home"; persist(true); }));
+  appEl.querySelectorAll("[data-ribbon-tab]").forEach((b) => b.addEventListener("click", () => { ribbonTab = b.dataset.ribbonTab; render(); }));
+  appEl.querySelector("#activeDocTitle")?.addEventListener("input", (e) => { setActiveDocTitle(e.target.value); persist(false); });
   appEl.querySelector("#btnToggleMissions")?.addEventListener("click", () => { state.showMissions = !state.showMissions; persist(true); });
   appEl.querySelector("#btnResetDemo")?.addEventListener("click", () => {
     const keepMissions = state.completedMissionIds, keepFlags = state.flags;
@@ -1303,11 +1564,33 @@ function bindEvents() {
       if (stEl) stEl.textContent = `Words: ${words} · Characters: ${plain.length}`;
       persist(false);
     };
-    editor.addEventListener("input", syncWriter);
-    appEl.querySelectorAll("[data-cmd]").forEach((btn) => btn.addEventListener("click", () => { editor.focus(); document.execCommand(btn.dataset.cmd, false, btn.dataset.val || null); syncWriter(); }));
+    const syncWriterCursorState = () => {
+      const sel = window.getSelection();
+      const node = sel?.anchorNode;
+      const el = node ? (node.nodeType === 3 ? node.parentElement : node) : null;
+      const cell = el && editor.contains(el) ? el.closest("td, th") : null;
+      if (cell) lastWriterCell = cell;
+      const nowInTable = Boolean(cell);
+      writerInTable = nowInTable;
+      const ctxTab = appEl.querySelector("#ctxTableTab");
+      if (ctxTab) ctxTab.style.display = nowInTable ? "" : "none";
+      const cmds = ["bold", "italic", "underline", "justifyLeft", "justifyCenter", "justifyRight", "insertUnorderedList", "insertOrderedList"];
+      cmds.forEach((cmd) => {
+        const btn = appEl.querySelector(`[data-cmd="${cmd}"]`);
+        if (btn) {
+          try { btn.classList.toggle("is-active", document.queryCommandState(cmd)); } catch {}
+        }
+      });
+    };
+    editor.addEventListener("input", () => { syncWriter(); syncWriterCursorState(); });
+    editor.addEventListener("keyup", syncWriterCursorState);
+    editor.addEventListener("mouseup", syncWriterCursorState);
+    editor.addEventListener("focus", syncWriterCursorState);
+    appEl.querySelectorAll("[data-cmd]").forEach((btn) => btn.addEventListener("click", () => { editor.focus(); document.execCommand(btn.dataset.cmd, false, btn.dataset.val || null); syncWriter(); syncWriterCursorState(); }));
     appEl.querySelector("#writerColor")?.addEventListener("input", (e) => { editor.focus(); document.execCommand("foreColor", false, e.target.value); syncWriter(); });
     appEl.querySelector("#writerHiColor")?.addEventListener("input", (e) => { editor.focus(); document.execCommand("hiliteColor", false, e.target.value); syncWriter(); });
-    appEl.querySelector("#btnInsertTable")?.addEventListener("click", () => { editor.insertAdjacentHTML("beforeend", `<table><tr><th>Topic</th><th>Notes</th><th>Status</th></tr><tr><td>Item 1</td><td>Details...</td><td>Done</td></tr><tr><td>Item 2</td><td>Details...</td><td>Next</td></tr></table><p></p>`); syncWriter(); });
+    appEl.querySelector("#btnInsertTable")?.addEventListener("click", () => openInsertTableModal(editor, syncWriter));
+    appEl.querySelectorAll("[data-tbl-act]").forEach((btn) => btn.addEventListener("click", () => modifyWriterTable(btn.dataset.tblAct, editor, syncWriter)));
     appEl.querySelector("#btnInsertCallout")?.addEventListener("click", () => { editor.insertAdjacentHTML("beforeend", `<div class="writer-stencil" data-stencil="callout">💡 Key Takeaway: Write your big idea here!</div><p></p>`); syncWriter(); });
     appEl.querySelector("#btnInsertSticker")?.addEventListener("click", () => { editor.insertAdjacentHTML("beforeend", `<div class="writer-stencil" data-stencil="sticker" style="display:flex;align-items:center;gap:10px;background:#fef3c7;border-color:#d97706;"><img src="./assets/sprites/heroes/june.png" width="44" height="44" style="image-rendering:pixelated;" /><span>⭐ Great Work! Keep writing!</span></div><p></p>`); syncWriter(); });
     appEl.querySelector("#btnExportDocx")?.addEventListener("click", () => {
@@ -1722,5 +2005,30 @@ function bindEvents() {
     }));
   }
 }
+
+window.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === "s") {
+    e.preventDefault();
+    if (state.activeApp === "writer") {
+      const bytes = exportDocx(state.writerHtml, { font: state.writerFont, size: state.writerSize, margin: state.writerMargin });
+      downloadBlob(bytes, `${(state.writerTitle || "document").replace(/[^a-z0-9_-]/gi, "_")}.docx`, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      state.flags.exportedDocx = true; persist(true); showToast("💾 Saved .docx (Ctrl+S)!");
+    } else if (state.activeApp === "sheets") {
+      const bytes = exportXlsx(state.sheets, (ref, _f, sCells) => evaluateCell(ref, sCells, new Set(), state.sheets));
+      downloadBlob(bytes, `${(state.sheetTitle || "workbook").replace(/[^a-z0-9_-]/gi, "_")}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      state.flags.exportedXlsx = true; persist(true); showToast("💾 Saved .xlsx (Ctrl+S)!");
+    } else if (state.activeApp === "slides") {
+      downloadBlob(exportPptx(state.slides), `${(state.slidesTitle || "presentation").replace(/[^a-z0-9_-]/gi, "_")}.pptx`, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+      state.flags.exportedPptx = true; persist(true); showToast("💾 Saved .pptx (Ctrl+S)!");
+    } else {
+      openExportDatasetModal();
+    }
+  } else if (k === "p") {
+    e.preventDefault();
+    window.print();
+  }
+});
 
 render();
