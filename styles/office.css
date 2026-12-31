@@ -547,20 +547,24 @@
   }
 }
 
+@media (max-width: 1140px) {
+  .office-tab .tab-ext { display: none; }
+  .topbar-title-wrap { flex: 0 1 155px; }
+}
+@media (max-width: 860px) {
+  .office-tab:not(.is-active) > span { display: none; }
+  .office-tab { padding: 4px 7px; }
+  .office-util-btn .util-lbl { display: none; }
+  .topbar-title-wrap { flex: 0 1 130px; }
+}
 @media (max-width: 640px) {
   .office-topbar { padding: 4px 6px; gap: 4px; }
   .office-tab { padding: 4px 6px; font-size: 11px; gap: 3px; }
-  .office-tab .tab-ext { display: none; }
   .topbar-title-wrap { display: none; }
-  .office-util-btn .util-lbl { display: none; }
-  .office-ribbon-tabs { padding: 3px 6px 0; }
-  .office-ribbon { padding: 4px 6px; }
-}
-@media (max-width: 520px) {
-  .office-tab:not(.is-active) > span { display: none; }
-  .office-tab { padding: 4px 5px; }
   .office-util-btn { padding: 3px 5px; font-size: 11px; }
   .office-star-badge { padding: 3px 5px; font-size: 11px; }
+  .office-ribbon-tabs { padding: 3px 6px 0; }
+  .office-ribbon { padding: 4px 6px; }
 }
 
 /* Clean Printing Support (Writer, Sheets, Slides & Base!) */
