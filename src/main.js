@@ -1865,8 +1865,15 @@ function bindEvents() {
           item.y = Math.max(0, Math.min(100 - item.h, oy + ((ev.clientY - sy) / rect.height) * 100));
           el.style.left = `${item.x}%`; el.style.top = `${item.y}%`;
         };
-        const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); persist(true); };
-        window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          persist(true);
+        };
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
       });
     });
     stage.querySelectorAll("[data-item-text]").forEach((ta) => ta.addEventListener("input", () => {
@@ -1885,7 +1892,13 @@ function bindEvents() {
     appEl.querySelector("#btnNewTable")?.addEventListener("click", openNewTableModal);
 
     // Inline Datasheet Search, Sort, Edit, Quick Add Row, Export CSV
-    appEl.querySelector("#dbSearchInput")?.addEventListener("input", (e) => { dbSearch = e.target.value; render(); });
+    appEl.querySelector("#dbSearchInput")?.addEventListener("input", (e) => {
+      const pos = e.target.selectionStart ?? e.target.value.length;
+      dbSearch = e.target.value;
+      render();
+      const restored = appEl.querySelector("#dbSearchInput");
+      if (restored) { restored.focus(); restored.setSelectionRange(pos, pos); }
+    });
     appEl.querySelectorAll("[data-db-sort]").forEach((th) => th.addEventListener("click", () => {
       const col = th.dataset.dbSort;
       if (dbSortCol === col) dbSortAsc = !dbSortAsc;
