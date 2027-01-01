@@ -2,7 +2,7 @@
   "id": "/pixel-office-academy/",
   "name": "Pixel Office Academy",
   "short_name": "Pixel Office",
-  "description": "Independent browser office suite & interactive learning academy for documents (.docx), spreadsheets (.xlsx), and presentations (.pptx).",
+  "description": "Independent browser office suite & interactive learning academy for documents (.docx), spreadsheets (.xlsx), presentations (.pptx), and Base (.sql) databases & dashboards.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

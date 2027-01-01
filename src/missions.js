@@ -1,5 +1,5 @@
 /**
- * 15 Live Auto-Checked Guided Office Academy Missions (5 Writer + 5 Sheets + 5 Slides)
+ * 20 Live Auto-Checked Guided Office Academy Missions (5 Writer + 5 Sheets + 5 Slides + 5 Base)
  */
 
 export const MISSIONS = [
@@ -16,7 +16,7 @@ export const MISSIONS = [
   },
   {
     id: "w3", app: "writer", title: "3. Insert a Table", stars: 2,
-    desc: "Click '⊞ Table' to insert a structured data table into your document!",
+    desc: "Click '+ Table' under the Insert tab to insert a structured data table into your document!",
     check: (st) => /<table\b/i.test(st.writerHtml)
   },
   {
@@ -107,7 +107,7 @@ export const MISSIONS = [
   },
   {
     id: "d5", app: "base", title: "5. Export .sql", stars: 3,
-    desc: "Click '💾 Save .sql' to export a portable SQL database script!",
+    desc: "Click '📤 Export Dataset' to export a portable .sql database script!",
     check: (st) => Boolean(st.flags?.exportedSql)
   }
 ];

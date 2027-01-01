@@ -315,6 +315,7 @@ function renderSlidesWorkspace() {
             const sel = it.id === selectedSlideItemId;
             const fontSz = it.kind === "title" ? "clamp(18px,3vw,26px)" : it.kind === "star" ? "clamp(20px,3.2vw,28px)" : "clamp(13px,2vw,16px)";
             return `<div class="slide-item${sel ? " is-selected" : ""}" data-item-id="${it.id}" style="left:${it.x}%;top:${it.y}%;width:${it.w}%;height:${it.h}%;background:${it.bg || "transparent"};color:${it.color || theme.ink};font-size:${fontSz};">
+              <div class="slide-drag-handle no-print" data-drag-handle="${it.id}" title="Drag to move · Tap to select">⋮⋮</div>
               ${it.img ? `<img src="${it.img}" alt="" style="max-height:100%;image-rendering:pixelated;pointer-events:none;" />` : `<textarea class="slide-item-edit" data-item-text="${it.id}">${esc(it.text)}</textarea>`}
             </div>`;
           }).join("")}
@@ -1876,10 +1877,28 @@ function bindEvents() {
         window.addEventListener("pointercancel", onUp);
       });
     });
-    stage.querySelectorAll("[data-item-text]").forEach((ta) => ta.addEventListener("input", () => {
-      const item = state.slides[activeSlideIdx].items.find((x) => x.id === ta.dataset.itemText);
-      if (item) { item.text = ta.value; persist(false); }
-    }));
+    stage.querySelectorAll("[data-item-text]").forEach((ta) => {
+      ta.addEventListener("focus", () => {
+        const id = ta.dataset.itemText;
+        if (selectedSlideItemId !== id) {
+          selectedSlideItemId = id;
+          stage.querySelectorAll("[data-item-id]").forEach((itemEl) => {
+            itemEl.classList.toggle("is-selected", itemEl.dataset.itemId === id);
+          });
+          const ribbon = appEl.querySelector("#officeRibbon");
+          if (ribbon) {
+            const it = state.slides[activeSlideIdx].items.find((x) => x.id === id);
+            const bgInp = ribbon.querySelector("#inpItemBg");
+            if (bgInp && it?.bg && /^#[0-9a-f]{6}$/i.test(it.bg)) bgInp.value = it.bg;
+            ribbon.querySelectorAll("#btnItemWider, #btnItemNarrow, #btnDelItem").forEach((b) => { b.disabled = false; });
+          }
+        }
+      });
+      ta.addEventListener("input", () => {
+        const item = state.slides[activeSlideIdx].items.find((x) => x.id === ta.dataset.itemText);
+        if (item) { item.text = ta.value; persist(false); }
+      });
+    });
   }
 
   // BASE
